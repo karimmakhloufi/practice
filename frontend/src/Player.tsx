@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { api, type Song } from './api'
-import { MixerEngine, type StemSource } from './audio/MixerEngine'
+import { MixerEngine, type CountIn, type StemSource } from './audio/MixerEngine'
 import { formatTime } from './format'
 import { Mixer } from './Mixer'
+import { useTapTempo, type BpmChange } from './bpm'
+import { Tempo } from './Tempo'
 import {
   applyPreset,
   effectiveGain,
@@ -18,9 +20,26 @@ const MIN_RATE = 0.5
 const MAX_RATE = 1
 const RATE_STEP = 0.05
 const MAX_SEMITONES = 6
+const BPM_SAVE_DELAY_MS = 600
+
+type CountInSettings = { enabled: boolean; beats: number }
+const COUNT_IN_KEY = 'practice.countIn'
+const COUNT_IN_CHOICES = [4, 8]
+
+function loadCountInSettings(): CountInSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COUNT_IN_KEY) ?? 'null')
+    if (typeof saved?.enabled === 'boolean' && COUNT_IN_CHOICES.includes(saved?.beats)) return saved
+  } catch {
+    // Valeur illisible : réglages par défaut.
+  }
+  return { enabled: false, beats: 4 }
+}
 
 type Props = {
   song: Song
+  /** Appelé quand le morceau est modifié sur le serveur (tempo réglé, analyse relancée…). */
+  onSongUpdate: (song: Song) => void
 }
 
 type LoadState =
@@ -34,7 +53,7 @@ type LoadState =
  * La lecture passe par MixerEngine (toutes les pistes synchronisées). wavesurfer.js ne sert
  * qu'à afficher la forme d'onde du morceau original et à se déplacer dans le morceau.
  */
-export function Player({ song }: Props) {
+export function Player({ song, onSongUpdate }: Props) {
   const separated = song.status === 'ready' && song.stems.length > 0
   // Clé texte : la liste des morceaux est rafraîchie régulièrement (nouveaux tableaux à chaque
   // fois), il ne faut recharger les pistes que si leur liste change vraiment.
@@ -52,6 +71,48 @@ export function Player({ song }: Props) {
   const [rate, setRate] = useState(1)
   const [semitones, setSemitones] = useState(0)
   const [stems, setStems] = useState<StemsState>(() => initialStems(stemNames))
+  const [bpm, setBpm] = useState<number | null>(song.bpm)
+  const [countIn, setCountIn] = useState<CountInSettings>(loadCountInSettings)
+  const [countBeat, setCountBeat] = useState<number | null>(null)
+  const saveBpmTimer = useRef<number | undefined>(undefined)
+
+  // Tempo venant du serveur (changement de morceau, fin de la détection).
+  useEffect(() => {
+    setBpm(song.bpm)
+  }, [song.id, song.bpm])
+
+  useEffect(() => {
+    localStorage.setItem(COUNT_IN_KEY, JSON.stringify(countIn))
+  }, [countIn])
+
+  // Valeur à enregistrer sur le serveur (null : retour au tempo détecté).
+  const pendingBpm = useRef<number | null>(null)
+
+  /** L'enregistrement attend la fin des clics successifs. */
+  const changeBpm = (change: BpmChange) => {
+    if (typeof change === 'function') {
+      setBpm((current) => {
+        const next = current === null ? null : change(current)
+        pendingBpm.current = next
+        return next
+      })
+    } else {
+      setBpm(change ?? song.bpm_detected)
+      pendingBpm.current = change
+    }
+    window.clearTimeout(saveBpmTimer.current)
+    const songId = song.id
+    saveBpmTimer.current = window.setTimeout(() => {
+      api.setBpm(songId, pendingBpm.current).then(onSongUpdate, () => {
+        // Échec de l'enregistrement : le tempo reste utilisable localement.
+      })
+    }, BPM_SAVE_DELAY_MS)
+  }
+  const tap = useTapTempo(changeBpm)
+
+  const analyze = () => {
+    api.analyzeSong(song.id).then(onSongUpdate, () => {})
+  }
 
   // Forme d'onde (affichage seulement), recréée à chaque changement de morceau.
   useEffect(() => {
@@ -91,6 +152,7 @@ export function Player({ song }: Props) {
     setStems(initialStems(stemNames))
     setPlaying(false)
     setCurrentTime(0)
+    setCountBeat(null)
 
     MixerEngine.load(sources, {
       signal: abort.signal,
@@ -107,6 +169,7 @@ export function Player({ song }: Props) {
           wavesurferRef.current?.setTime(time)
         })
         created.onEnded(() => setPlaying(false))
+        created.onCountIn(setCountBeat)
         engineRef.current = created
         setEngine(created)
         setLoad({ kind: 'ready' })
@@ -136,7 +199,11 @@ export function Player({ song }: Props) {
   const togglePlay = async () => {
     const current = engineRef.current
     if (!current) return
-    await current.toggle()
+    const settings: CountIn | undefined =
+      countIn.enabled && bpm !== null
+        ? { beats: countIn.beats, bpm, beatOffset: song.beat_offset ?? 0 }
+        : undefined
+    await current.toggle(settings)
     setPlaying(current.isPlaying)
   }
 
@@ -179,6 +246,14 @@ export function Player({ song }: Props) {
         case '-':
           changeRate(-RATE_STEP)
           break
+        case 't':
+        case 'T':
+          tap()
+          break
+        case 'c':
+        case 'C':
+          setCountIn((c) => ({ ...c, enabled: !c.enabled }))
+          break
       }
     }
     window.addEventListener('keydown', onKey)
@@ -206,7 +281,7 @@ export function Player({ song }: Props) {
 
         <div className="controls">
           <button className="primary" onClick={() => void togglePlay()} disabled={!ready}>
-            {playing ? '⏸ Pause' : '▶ Lecture'}
+            {countBeat !== null ? `Décompte ${countBeat}` : playing ? '⏸ Pause' : '▶ Lecture'}
           </button>
           <span className="time">
             {formatTime(currentTime)} / {formatTime(engine?.duration ?? song.duration_s)}
@@ -236,9 +311,46 @@ export function Player({ song }: Props) {
           </span>
         </div>
 
+        <div className="controls">
+          <Tempo
+            bpm={bpm}
+            detected={song.bpm_detected}
+            status={song.tempo_status}
+            rate={rate}
+            onChange={changeBpm}
+            onAnalyze={analyze}
+            onTap={tap}
+          />
+
+          <span className="count-in">
+            <label className="checkbox" title={bpm === null ? 'Il faut un tempo' : undefined}>
+              <input
+                type="checkbox"
+                checked={countIn.enabled}
+                disabled={bpm === null}
+                onChange={(e) => setCountIn((c) => ({ ...c, enabled: e.target.checked }))}
+              />
+              Décompte
+            </label>
+            <select
+              value={countIn.beats}
+              disabled={bpm === null || !countIn.enabled}
+              onChange={(e) => setCountIn((c) => ({ ...c, beats: Number(e.target.value) }))}
+              aria-label="Nombre de temps du décompte"
+            >
+              {COUNT_IN_CHOICES.map((n) => (
+                <option key={n} value={n}>
+                  {n} temps
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
+
         <p className="shortcuts muted">
           Raccourcis : <kbd>Espace</kbd> lecture/pause · <kbd>+</kbd> <kbd>-</kbd> vitesse ·{' '}
-          <kbd>1</kbd>…<kbd>{stemNames.length}</kbd> activer/couper une piste
+          <kbd>1</kbd>…<kbd>{stemNames.length}</kbd> activer/couper une piste · <kbd>T</kbd> tap
+          tempo · <kbd>C</kbd> décompte on/off
         </p>
       </section>
 

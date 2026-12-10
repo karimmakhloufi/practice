@@ -32,6 +32,14 @@ class Song(Base):
     stems: Mapped[list[str]] = mapped_column(JSONB, default=list)
     error: Mapped[str | None] = mapped_column(Text)
 
+    # Tempo. tempo_status : none | queued | done | failed.
+    # bpm est le tempo utilisé (réglable par l'utilisateur), bpm_detected celui de l'analyse.
+    # Les temps tombent à beat_offset + k × 60 / bpm.
+    tempo_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
+    bpm: Mapped[float | None]
+    bpm_detected: Mapped[float | None]
+    beat_offset: Mapped[float | None]
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # owner_id arrivera en semaine 5, avec les comptes utilisateurs (nouvelle migration Alembic).

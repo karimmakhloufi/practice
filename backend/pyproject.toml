@@ -24,6 +24,8 @@ worker = [
     "torch>=2.4,<2.9",
     # Demucs 4.1 utilise numpy sans le déclarer dans ses dépendances.
     "numpy>=1.26",
+    # Détection du tempo.
+    "librosa>=0.10",
 ]
 
 [dependency-groups]
