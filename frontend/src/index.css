@@ -251,3 +251,110 @@ kbd {
 .stems p {
   margin: 0;
 }
+
+.transpose {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.transpose button {
+  padding: 0.2rem 0.6rem;
+}
+
+.semitones {
+  min-width: 2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mixer */
+
+.mixer {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.mixer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.presets {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.stem-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.stem {
+  display: grid;
+  grid-template-columns: 12rem auto minmax(120px, 280px) 4rem;
+  justify-content: start;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.stem.silent .volume,
+.stem.silent input {
+  opacity: 0.4;
+}
+
+.stem-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-align: left;
+  color: var(--muted);
+}
+
+.stem-toggle.on {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(232, 163, 61, 0.15);
+}
+
+.stem-toggle .key {
+  font-size: 0.75rem;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 0.3rem;
+}
+
+.solo {
+  padding: 0.45rem 0.65rem;
+  color: var(--muted);
+}
+
+.solo.on {
+  color: #1a1206;
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.stem input[type='range'] {
+  accent-color: var(--accent);
+  width: 100%;
+}
+
+.volume {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--muted);
+}

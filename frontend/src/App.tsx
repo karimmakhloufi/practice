@@ -110,23 +110,20 @@ export default function App() {
           <>
             <Player song={selected} />
 
-            <section className="stems">
-              <h3>Pistes séparées</h3>
-              <p className="muted">{STATUS_LABELS[selected.status]}</p>
-              {selected.status === 'failed' && selected.error && (
-                <pre className="error">{selected.error}</pre>
-              )}
-              {(selected.status === 'uploaded' || selected.status === 'failed') && (
-                <button onClick={() => void onSeparate(selected.id)}>
-                  Séparer les pistes (retirer la guitare)
-                </button>
-              )}
-              {selected.status === 'ready' && (
-                <p className="muted">
-                  {selected.stems.join(', ')} — le mixer par piste arrive en semaine 2.
-                </p>
-              )}
-            </section>
+            {selected.status !== 'ready' && (
+              <section className="stems">
+                <h3>Séparation des pistes</h3>
+                <p className="muted">{STATUS_LABELS[selected.status]}</p>
+                {selected.status === 'failed' && selected.error && (
+                  <pre className="error">{selected.error}</pre>
+                )}
+                {(selected.status === 'uploaded' || selected.status === 'failed') && (
+                  <button onClick={() => void onSeparate(selected.id)}>
+                    Séparer les pistes (chant, guitare, basse, batterie, piano, autres)
+                  </button>
+                )}
+              </section>
+            )}
           </>
         ) : (
           <p className="muted empty">Importe un morceau ou choisis-en un dans la liste.</p>
