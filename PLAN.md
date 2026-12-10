@@ -11,8 +11,7 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 | **MVP** | Lecteur d'entraînement : ralenti sans changer la hauteur, transposition | Travailler un passage difficile à son rythme |
 | **MVP** | Paroles synchronisées qui défilent | Chanter et jouer en même temps |
 | **MVP** | Comptes utilisateurs sur invitation, chacun avec sa bibliothèque | Réserver l'accès au petit cercle |
-| ✅ | Tempo détecté automatiquement (librosa, affiné sur les attaques), y compris pour les morceaux importés avant, et réglable (±1, ×2, ÷2, tap tempo), décompte de 4 ou 8 temps avant la lecture | Partir en rythme |
-| V2 | Détection des accords, métronome pendant la lecture | Voir les accords au bon moment |
+| V2 | Détection du tempo et des accords, métronome, décompte avant la lecture | Voir les accords au bon moment |
 | V2 | Bibliothèque de morceaux, sections nommées (couplet, refrain, solo), notes | Organiser son travail |
 | V3 | Suivi de progression (tempo atteint par section, temps de pratique) | Rester motivé |
 | V3 | Accordeur, enregistrement de sa prise par-dessus le backing track | S'écouter jouer |

@@ -1,5 +1,4 @@
 export type SongStatus = 'uploaded' | 'queued' | 'processing' | 'ready' | 'failed'
-export type TempoStatus = 'none' | 'queued' | 'done' | 'failed'
 
 export type Song = {
   id: string
@@ -9,11 +8,6 @@ export type Song = {
   status: SongStatus
   stems: string[]
   error: string | null
-  tempo_status: TempoStatus
-  /** Tempo utilisé (réglable). Les temps tombent à beat_offset + k × 60 / bpm. */
-  bpm: number | null
-  bpm_detected: number | null
-  beat_offset: number | null
   created_at: string
 }
 
@@ -71,17 +65,7 @@ export const api = {
     if (!response.ok) throw new Error(`Suppression impossible (erreur ${response.status})`)
   },
 
-  separateSong:(id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
-
-  analyzeSong: (id: string) => request<Song>(`/api/songs/${id}/analyze`, { method: 'POST' }),
-
-  /** bpm à null : retour au tempo détecté. */
-  setBpm: (id: string, bpm: number | null) =>
-    request<Song>(`/api/songs/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bpm }),
-    }),
+  separateSong: (id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
 
   audioUrl: (id: string) => `/api/songs/${id}/audio`,
 

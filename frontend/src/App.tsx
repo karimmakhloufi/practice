@@ -35,9 +35,7 @@ export default function App() {
   }, [refresh])
 
   // Tant qu'une séparation est en cours, on rafraîchit la liste régulièrement.
-  const busy = songs.some(
-    (s) => s.status === 'queued' || s.status === 'processing' || s.tempo_status === 'queued',
-  )
+  const busy = songs.some((s) => s.status === 'queued' || s.status === 'processing')
   useEffect(() => {
     if (!busy) return
     const timer = window.setInterval(() => void refresh(), POLL_INTERVAL_MS)
@@ -75,10 +73,6 @@ export default function App() {
   }
 
   const selected = songs.find((s) => s.id === selectedId) ?? null
-
-  const onSongUpdate = useCallback((updated: Song) => {
-    setSongs((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
-  }, [])
 
   const onDelete = async (song: Song) => {
     if (!window.confirm(`Supprimer « ${song.title} » et ses pistes ?`)) return
@@ -143,7 +137,7 @@ export default function App() {
       <main className="main">
         {selected ? (
           <>
-            <Player song={selected} onSongUpdate={onSongUpdate} />
+            <Player song={selected} />
 
             {selected.status !== 'ready' && (
               <section className="stems">

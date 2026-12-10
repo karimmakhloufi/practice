@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.constants import ALLOWED_EXTENSIONS, STEMS
 from app.db import SessionDep
 from app.models import Song
-from app.schemas import SongOut, SongUpdate
+from app.schemas import SongOut
 from app.storage import stem_path, stems_dir, upload_path
 
 router = APIRouter(prefix="/api/songs", tags=["songs"])
@@ -47,22 +47,8 @@ def _read_tags(path: Path) -> tuple[str | None, str | None, float | None]:
     return first("title"), first("artist"), duration
 
 
-async def _enqueue_tempo(song: Song, request: Request, session: AsyncSession) -> None:
-    """Met l'analyse du tempo dans la file de tâches du worker."""
-    song.tempo_status = "queued"
-    await session.commit()
-    try:
-        await request.app.state.arq.enqueue_job("analyze_tempo", str(song.id), song.filename)
-    except Exception:
-        song.tempo_status = "failed"
-        await session.commit()
-        raise
-
-
 @router.post("", response_model=SongOut, status_code=status.HTTP_201_CREATED)
-async def upload_song(
-    file: UploadFile, request: Request, response: Response, session: SessionDep
-) -> Song:
+async def upload_song(file: UploadFile, response: Response, session: SessionDep) -> Song:
     original_name = file.filename or "morceau"
     ext = Path(original_name).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -103,7 +89,6 @@ async def upload_song(
         # Échec avant l'enregistrement en base : on ne laisse pas de fichier orphelin.
         dest.unlink(missing_ok=True)
         raise
-    await _enqueue_tempo(song, request, session)
     return song
 
 
@@ -116,15 +101,6 @@ async def list_songs(session: SessionDep) -> list[Song]:
 @router.get("/{song_id}", response_model=SongOut)
 async def get_song(song_id: uuid.UUID, session: SessionDep) -> Song:
     return await _get_song(song_id, session)
-
-
-@router.patch("/{song_id}", response_model=SongOut)
-async def update_song(song_id: uuid.UUID, update: SongUpdate, session: SessionDep) -> Song:
-    song = await _get_song(song_id, session)
-    if "bpm" in update.model_fields_set:
-        song.bpm = update.bpm if update.bpm is not None else song.bpm_detected
-    await session.commit()
-    return song
 
 
 @router.delete("/{song_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -140,16 +116,6 @@ async def delete_song(song_id: uuid.UUID, session: SessionDep) -> None:
     await session.commit()
     upload_path(filename).unlink(missing_ok=True)
     shutil.rmtree(stems_dir(str(song_id)), ignore_errors=True)
-
-
-@router.post("/{song_id}/analyze", response_model=SongOut)
-async def analyze_song(song_id: uuid.UUID, request: Request, session: SessionDep) -> Song:
-    """Relance la détection du tempo."""
-    song = await _get_song(song_id, session)
-    if song.tempo_status == "queued":
-        raise HTTPException(status.HTTP_409_CONFLICT, "Analyse déjà en cours")
-    await _enqueue_tempo(song, request, session)
-    return song
 
 
 @router.get("/{song_id}/audio")
