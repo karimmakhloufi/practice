@@ -44,6 +44,7 @@ class SongOut(BaseModel):
     downbeats_detected: list[int] | None
     beats_per_bar: int
     sections: list[Section]
+    sections_status: TempoStatus
     created_at: datetime
 
 
@@ -83,6 +84,13 @@ class StatusUpdate(BaseModel):
     error: str | None = None
     # Avancement en %, envoyé pendant le traitement (status "processing").
     progress: int | None = Field(default=None, ge=0, le=100)
+
+
+class SectionsUpdate(BaseModel):
+    """Envoyé par le worker à l'API à la fin de la détection des sections."""
+
+    status: Literal["done", "failed"]
+    sections: list[Section] = Field(default=[], max_length=MAX_SECTIONS)
 
 
 class TempoUpdate(BaseModel):

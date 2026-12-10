@@ -22,7 +22,8 @@ from arq.connections import RedisSettings
 
 from app.config import settings
 from app.constants import DEMUCS_MODEL, STEMS
-from app.storage import stems_dir, upload_path
+from app.storage import stem_path, stems_dir, upload_path
+from worker.sections import detect_sections
 from worker.tempo import detect_beats, mean_bpm
 
 log = logging.getLogger("worker")
@@ -36,7 +37,7 @@ SIGKILL = 9
 
 
 async def report(song_id: str, status: str, *, kind: str = "status", **extra: Any) -> bool:
-    """Signale l'avancement à l'API. kind : "status" (séparation) ou "tempo".
+    """Signale l'avancement à l'API. kind : "status" (séparation), "tempo" ou "sections".
 
     Renvoie False si le morceau n'existe plus (supprimé pendant le traitement).
     """
@@ -169,8 +170,27 @@ async def analyze_tempo(ctx: dict[str, Any], song_id: str, filename: str) -> Non
     )
 
 
+async def analyze_sections(
+    ctx: dict[str, Any], song_id: str, filename: str, beats: list[float], downbeats: list[int]
+) -> None:
+    """Propose des sections, sur la grille donnée, avec la piste vocale si elle existe déjà."""
+    log.info("Détection des sections du morceau %s", song_id)
+    vocals = stem_path(song_id, "vocals")
+    try:
+        sections = await asyncio.to_thread(
+            detect_sections, upload_path(filename), beats, downbeats, vocals
+        )
+    except Exception:
+        log.exception("Échec de la détection des sections du morceau %s", song_id)
+        await report(song_id, "failed", kind="sections")
+        return
+    if await report(song_id, "done", kind="sections", sections=sections):
+        names = ", ".join(section["name"] for section in sections)
+        log.info("Sections du morceau %s : %s", song_id, names)
+
+
 class WorkerSettings:
-    functions: ClassVar = [separate_song, analyze_tempo]
+    functions: ClassVar = [separate_song, analyze_tempo, analyze_sections]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     # Une seule séparation à la fois : Demucs consomme beaucoup de RAM et de CPU.
     max_jobs = 1

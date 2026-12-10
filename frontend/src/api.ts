@@ -27,6 +27,8 @@ export type Song = {
   beats_per_bar: number
   /** Sections, par début croissant. */
   sections: Section[]
+  /** Détection automatique des sections. */
+  sections_status: TempoStatus
   created_at: string
 }
 
@@ -87,6 +89,9 @@ export const api = {
   separateSong:(id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
 
   analyzeSong: (id: string) => request<Song>(`/api/songs/${id}/analyze`, { method: 'POST' }),
+
+  /** Relance la détection des sections : ses propositions remplaceront les sections actuelles. */
+  detectSections: (id: string) => request<Song>(`/api/songs/${id}/sections/detect`, { method: 'POST' }),
 
   /**
    * Enregistre des réglages du morceau. grid : grille réglée à la main, ou null pour revenir à

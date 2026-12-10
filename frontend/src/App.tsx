@@ -42,9 +42,13 @@ export default function App() {
     void refresh()
   }, [refresh])
 
-  // Tant qu'une séparation est en cours, on rafraîchit la liste régulièrement.
+  // Tant qu'une séparation ou une analyse est en cours, on rafraîchit la liste régulièrement.
   const busy = songs.some(
-    (s) => s.status === 'queued' || s.status === 'processing' || s.tempo_status === 'queued',
+    (s) =>
+      s.status === 'queued' ||
+      s.status === 'processing' ||
+      s.tempo_status === 'queued' ||
+      s.sections_status === 'queued',
   )
   useEffect(() => {
     if (!busy) return

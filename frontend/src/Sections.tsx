@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Section } from './api'
+import type { Section, TempoStatus } from './api'
 import { formatTime } from './format'
 import { sectionAt, SUGGESTED_NAMES } from './sectionList'
 
@@ -67,9 +67,27 @@ type Props = {
   /** Lance la lecture au début de la section (après le décompte s'il est activé). */
   onPlay: (index: number) => void
   disabled: boolean
+  /** Détection automatique des sections. */
+  status: TempoStatus
+  /** La détection a besoin de la grille des temps. */
+  canDetect: boolean
+  onDetect: () => void
 }
 
-export function Sections({ sections, currentTime, onAdd, onRename, onMoveHere, onDelete, onPlay, disabled }: Props) {
+export function Sections({
+  sections,
+  currentTime,
+  onAdd,
+  onRename,
+  onMoveHere,
+  onDelete,
+  onPlay,
+  disabled,
+  status,
+  canDetect,
+  onDetect,
+}: Props) {
+  const detecting = status === 'queued'
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const current = sectionAt(sections, currentTime)
@@ -94,8 +112,15 @@ export function Sections({ sections, currentTime, onAdd, onRename, onMoveHere, o
         ))}
       </datalist>
 
-      {sections.length === 0 && (
-        <span className="muted">Place la lecture au début d'un passage, puis « + Section ici ».</span>
+      {detecting ? (
+        <span className="muted">Détection des sections…</span>
+      ) : (
+        sections.length === 0 && (
+          <span className="muted">
+            {status === 'failed' ? 'Détection échouée. ' : ''}
+            Place la lecture au début d'un passage, puis « + Section ici ».
+          </span>
+        )
       )}
 
       {sections.map((section, i) =>
@@ -170,6 +195,17 @@ export function Sections({ sections, currentTime, onAdd, onRename, onMoveHere, o
         title="Nouvelle section au temps fort le plus proche de la position de lecture"
       >
         + Section ici
+      </button>
+      <button
+        onClick={onDetect}
+        disabled={detecting || !canDetect}
+        title={
+          canDetect
+            ? "Proposer des sections automatiquement (d'après le chant et les passages qui se répètent). Remplace les sections actuelles."
+            : 'Il faut la grille des temps'
+        }
+      >
+        {detecting ? 'Détection…' : 'Détecter'}
       </button>
     </div>
   )

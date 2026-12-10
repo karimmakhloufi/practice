@@ -51,11 +51,19 @@ class Song(Base):
     beats_per_bar: Mapped[int] = mapped_column(default=4, server_default="4")
 
     # Sections du morceau (intro, couplet 1…) : [{"name": str, "start": s}], par début croissant.
+    # sections_detected : celles proposées par la détection ; sections_status comme tempo_status.
     sections: Mapped[list[dict]] = mapped_column(JSONB, default=list, server_default="[]")
+    sections_detected: Mapped[list[dict] | None] = mapped_column(JSONB)
+    sections_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # owner_id arrivera en semaine 5, avec les comptes utilisateurs (nouvelle migration Alembic).
+
+
+def sections_are_manual(song: Song) -> bool:
+    """Les sections ont été posées ou retouchées à la main (elles diffèrent de la détection)."""
+    return bool(song.sections) and song.sections != song.sections_detected
 
 
 def grid_is_manual(song: Song) -> bool:

@@ -249,6 +249,18 @@ export function Player({ song, onSongUpdate }: Props) {
     api.analyzeSong(song.id).then(onSongUpdate, () => {})
   }, [song.id, onSongUpdate])
 
+  const detectSections = useCallback(() => {
+    api.detectSections(song.id).then(onSongUpdate, () => {})
+  }, [song.id, onSongUpdate])
+
+  // Morceau sans sections, dont les sections n'ont jamais été détectées (importé avant la
+  // détection automatique) : on la lance toute seule, dès qu'il y a une grille.
+  const sectionsNeverDetected =
+    song.sections_status === 'none' && song.tempo_status === 'done' && song.sections.length === 0
+  useEffect(() => {
+    if (sectionsNeverDetected) detectSections()
+  }, [sectionsNeverDetected, detectSections])
+
   // Morceau jamais analysé (importé avant la détection automatique) : on lance l'analyse tout seul.
   const neverAnalyzed = song.tempo_status === 'none'
   useEffect(() => {
@@ -501,6 +513,13 @@ export function Player({ song, onSongUpdate }: Props) {
           onMoveHere={moveSectionHere}
           onDelete={deleteSection}
           onPlay={(index) => void playSection(index)}
+          status={song.sections_status}
+          canDetect={grid !== null}
+          onDetect={() => {
+            const manual = sections.length > 0
+            if (manual && !window.confirm(`Remplacer les ${sections.length} sections par celles détectées ?`)) return
+            detectSections()
+          }}
           disabled={!(load.kind === 'ready' && engine !== null)}
         />
         {grid !== null && (
