@@ -9,8 +9,9 @@ backend/          API FastAPI + worker arq (Python 3.12, géré avec uv)
   app/            API : routes, modèles SQLAlchemy, configuration
   worker/         Worker : séparation des pistes avec Demucs (CPU)
   alembic/        Migrations de la base de données
+  Dockerfile      Deux cibles : api (léger) et worker (Demucs + PyTorch CPU + ffmpeg)
 frontend/         React + TypeScript (Vite), forme d'onde avec wavesurfer.js
-compose.yaml      PostgreSQL et Redis pour le développement
+compose.yaml      Environnement de développement complet
 storage/          Fichiers audio importés et pistes séparées (créé automatiquement)
 ```
 
@@ -18,47 +19,49 @@ Le worker ne touche jamais la base : il lit ses tâches dans Redis et signale l'
 
 ## Prérequis
 
-- [uv](https://docs.astral.sh/uv/) (installe aussi Python 3.12)
-- Node.js 20 ou plus
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/), pour PostgreSQL et Redis
-- [ffmpeg](https://ffmpeg.org/), utilisé par Demucs pour lire les fichiers audio. Sous Windows : `winget install Gyan.FFmpeg`
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Docker Compose 2.23 ou plus récent)
 
 ## Lancer en développement
 
-Dans quatre terminaux :
-
 ```bash
-# 1. PostgreSQL et Redis
-docker compose up -d
-
-# 2. API (http://localhost:8000, documentation sur /docs)
-cd backend
-uv sync
-uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
-
-# 3. Worker (nécessaire seulement pour séparer les pistes)
-cd backend
-uv sync --extra worker      # installe Demucs et PyTorch CPU (environ 1 Go)
-uv run arq worker.main.WorkerSettings
-
-# 4. Frontend (http://localhost:5173)
-cd frontend
-npm install
-npm run dev
+docker compose up --watch
 ```
 
-Au premier lancement, Demucs télécharge le modèle `htdemucs_6s` (environ 50 Mo).
+- Frontend : http://localhost:5173
+- API et sa documentation : http://localhost:8000/docs
+
+Le premier lancement est long : l'image du worker contient PyTorch et ffmpeg (environ 1,5 Go), et Demucs télécharge son modèle `htdemucs_6s` à la première séparation. Ce modèle est conservé dans un volume Docker.
+
+Avec `--watch` :
+- toute modification du code est copiée dans les conteneurs. L'API et le frontend se rechargent tout seuls, et le worker redémarre ;
+- toute modification de `pyproject.toml`, `uv.lock`, `package.json` ou `package-lock.json` reconstruit l'image concernée ;
+- les migrations Alembic sont appliquées à chaque démarrage de l'API.
+
+Pour tout arrêter : `Ctrl+C`, puis `docker compose down`. Ajoute `-v` pour effacer aussi la base de données.
+
+## Pour l'éditeur (facultatif)
+
+Pour avoir l'autocomplétion et les vérifications dans VS Code, installe aussi les dépendances en local. Il faut [uv](https://docs.astral.sh/uv/) et Node.js 20 ou plus récent.
+
+```bash
+cd backend && uv sync
+cd frontend && npm install
+```
 
 ## Commandes utiles
 
 ```bash
-# Backend : lint et formatage
-cd backend && uv run ruff check . && uv run ruff format .
-
-# Nouvelle migration après une modification de app/models.py
+# Nouvelle migration après une modification de app/models.py.
+# À lancer en local (pas dans le conteneur), pour que le fichier arrive dans ton dossier.
+# Se connecte au PostgreSQL de Docker sur localhost:5432.
 cd backend && uv run alembic revision --autogenerate -m "description"
 
-# Frontend : vérification des types et build
+# Logs d'un service
+docker compose logs -f worker
+
+# Backend : lint et formatage (en local)
+cd backend && uv run ruff check . && uv run ruff format .
+
+# Frontend : vérification des types et build (en local)
 cd frontend && npm run build
 ```

@@ -1,6 +1,20 @@
-# Services d'infrastructure pour le développement : PostgreSQL et Redis.
-# L'API, le worker et le frontend tournent directement sur la machine (voir README.md).
-# La configuration de production (api, worker, Caddy) viendra en semaine 5.
+# Environnement de développement complet.
+#
+#   docker compose up --watch
+#
+# --watch copie les fichiers modifiés dans les conteneurs (rechargement automatique),
+# et reconstruit l'image quand les dépendances changent.
+# Frontend : http://localhost:5173 · API : http://localhost:8000/docs
+#
+# La configuration de production (Caddy, images de build) viendra en semaine 5.
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+asyncpg://practice:practice@postgres:5432/practice
+  REDIS_URL: redis://redis:6379
+  API_URL: http://api:8000
+  WORKER_TOKEN: ${WORKER_TOKEN:-dev-worker-token}
+  STORAGE_DIR: /storage
+
 services:
   postgres:
     image: postgres:17
@@ -21,6 +35,85 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      target: api
+    # Migrations au démarrage, puis rechargement automatique du code.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    environment: *backend-env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./storage:/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: sync
+          path: ./backend
+          target: /app
+          ignore: [.venv/, __pycache__/, .ruff_cache/, .pytest_cache/]
+        - action: rebuild
+          path: ./backend/pyproject.toml
+        - action: rebuild
+          path: ./backend/uv.lock
+
+  worker:
+    build:
+      context: ./backend
+      target: worker
+    environment: *backend-env
+    volumes:
+      - ./storage:/storage
+      # Modèles Demucs téléchargés au premier lancement, conservés entre les redémarrages.
+      - torch-cache:/root/.cache/torch
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+    develop:
+      watch:
+        # arq ne recharge pas le code tout seul : on redémarre le conteneur après la copie.
+        - action: sync+restart
+          path: ./backend
+          target: /app
+          ignore: [.venv/, __pycache__/, .ruff_cache/, .pytest_cache/]
+        - action: rebuild
+          path: ./backend/pyproject.toml
+        - action: rebuild
+          path: ./backend/uv.lock
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend
+          target: /app
+          ignore: [node_modules/, dist/]
+        - action: rebuild
+          path: ./frontend/package.json
+        - action: rebuild
+          path: ./frontend/package-lock.json
 
 volumes:
   pgdata:
+  torch-cache:
