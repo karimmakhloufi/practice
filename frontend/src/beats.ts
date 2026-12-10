@@ -83,6 +83,16 @@ export function downbeatTest(grid: BeatGrid): (index: number) => boolean {
   return (i) => (i >= 0 ? set.has(i) : mod(i - first, grid.beatsPerBar) === 0)
 }
 
+/** Position du temps fort le plus proche de `time`, ou null s'il n'y en a pas. */
+export function nearestDownbeatTime(grid: BeatGrid, time: number): number | null {
+  let best: number | null = null
+  for (const d of grid.downbeats) {
+    const t = grid.beats[d]
+    if (best === null || Math.abs(t - time) < Math.abs(best - time)) best = t
+  }
+  return best
+}
+
 /** Position du premier temps fort du morceau (à partir de 0 s), ou null. */
 export function firstDownbeatTime(grid: BeatGrid): number | null {
   const d = grid.downbeats.find((i) => grid.beats[i] >= 0)

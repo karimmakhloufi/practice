@@ -162,6 +162,9 @@ async def update_song(
         else:
             song.beats = update.beats
             song.downbeats = update.downbeats
+    if update.sections is not None:
+        sections = sorted(update.sections, key=lambda section: section.start)
+        song.sections = [section.model_dump() for section in sections]
     reanalyze = False
     if update.beats_per_bar is not None:
         reanalyze = _change_beats_per_bar(song, update.beats_per_bar)

@@ -1,6 +1,9 @@
 import type { BeatGrid } from './beats'
 
 export type SongStatus = 'uploaded' | 'queued' | 'processing' | 'ready' | 'failed'
+/** Passage nommé du morceau (intro, couplet 1…), de son début au début de la suivante. */
+export type Section = { name: string; start: number }
+
 export type TempoStatus = 'none' | 'queued' | 'done' | 'failed'
 
 export type Song = {
@@ -22,6 +25,8 @@ export type Song = {
   downbeats_detected: number[] | null
   /** Signature : nombre de temps par mesure (4 pour 4/4, par défaut). */
   beats_per_bar: number
+  /** Sections, par début croissant. */
+  sections: Section[]
   created_at: string
 }
 
@@ -86,14 +91,16 @@ export const api = {
   /**
    * Enregistre des réglages du morceau. grid : grille réglée à la main, ou null pour revenir à
    * la grille détectée. beatsPerBar : signature, appliquée après la grille (qui est regroupée).
+   * sections : liste complète, qui remplace l'ancienne.
    */
-  updateSong: (id: string, change: { grid?: BeatGrid | null; beatsPerBar?: number }) => {
+  updateSong: (id: string, change: { grid?: BeatGrid | null; beatsPerBar?: number; sections?: Section[] }) => {
     const body: Record<string, unknown> = {}
     if (change.grid !== undefined) {
       body.beats = change.grid?.beats ?? null
       body.downbeats = change.grid?.downbeats ?? null
     }
     if (change.beatsPerBar !== undefined) body.beats_per_bar = change.beatsPerBar
+    if (change.sections !== undefined) body.sections = change.sections
     return request<Song>(`/api/songs/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

@@ -2,7 +2,11 @@
 // Voir node_modules/signalsmith-stretch/README.md
 declare module 'signalsmith-stretch' {
   export type StretchChange = {
-    /** Heure du contexte audio à laquelle appliquer le changement (par défaut : maintenant). */
+    /**
+     * Heure du contexte audio à laquelle appliquer le changement (par défaut : maintenant).
+     * Attention : programmer un changement efface tous ceux programmés à partir de maintenant,
+     * quelle que soit cette heure.
+     */
     output?: number
     active?: boolean
     /** Position dans l'audio source, en secondes. */

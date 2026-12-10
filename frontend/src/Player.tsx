@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
-import { api, type Song } from './api'
+import { api, type Section, type Song } from './api'
 import {
   doubleGrid,
   downbeatAt,
   fixedGrid,
   halveGrid,
+  nearestDownbeatTime,
   sameGrid,
   shiftGrid,
   type BeatGrid,
@@ -16,6 +17,8 @@ import { Mixer, type MetronomeSettings } from './Mixer'
 import { useTapTempo } from './bpm'
 import { Tempo } from './Tempo'
 import { BeatGridControls, BeatGridOverlay, FINE_NUDGE_S, NUDGE_S, ZOOM_LEVELS } from './BeatGrid'
+import { SectionMarkers, Sections } from './Sections'
+import { followGrid, nextSectionName, sectionStartingAt, sortSections } from './sectionList'
 import {
   effectiveGain,
   initialStems,
@@ -128,6 +131,46 @@ export function Player({ song, onSongUpdate }: Props) {
   const detectedKey = gridKey(song.beats_detected, song.downbeats_detected, song.beats_per_bar)
   const detectedGrid = useMemo(() => parseGridKey(detectedKey), [detectedKey])
 
+  // Sections, modifiées localement tout de suite puis enregistrées. Celles du serveur ne sont
+  // reprises qu'en l'absence d'enregistrement en cours (sa réponse les ramènerait en arrière).
+  // sectionsRef suit l'état sans attendre le rendu, comme gridRef. sectionsFollowed : les
+  // sections ont suivi un réglage de la grille, et partiront avec son enregistrement.
+  const [sections, setSectionsState] = useState<Section[]>(song.sections)
+  const sectionsRef = useRef(sections)
+  const setSections = (next: Section[]) => {
+    sectionsRef.current = next
+    setSectionsState(next)
+  }
+  const savingSections = useRef(0)
+  const sectionsFollowed = useRef(false)
+  const sectionsKey = JSON.stringify(song.sections)
+  useEffect(() => {
+    if (savingSections.current === 0 && saveGridTimer.current === undefined) {
+      setSections(JSON.parse(sectionsKey) as Section[])
+    }
+  }, [song.id, sectionsKey])
+
+  /** Enregistre des réglages, en signalant un enregistrement de sections en cours s'il y en a. */
+  const saveSong = (change: Parameters<typeof api.updateSong>[1]) => {
+    const withSections = change.sections !== undefined
+    if (withSections) savingSections.current++
+    api
+      .updateSong(song.id, change)
+      .then(onSongUpdate, () => {
+        // Échec de l'enregistrement : les réglages restent utilisables localement.
+      })
+      .finally(() => {
+        if (withSections) savingSections.current--
+      })
+  }
+
+  /** Sections qui ont suivi la grille, à joindre à l'enregistrement (puis oubliées). */
+  const followedSections = () => {
+    if (!sectionsFollowed.current) return {}
+    sectionsFollowed.current = false
+    return { sections: sectionsRef.current }
+  }
+
   // Forme d'onde : élément qui la porte (pour la grille), durée, échelle et niveau de zoom.
   const [waveWrapper, setWaveWrapper] = useState<HTMLElement | null>(null)
   const [waveDuration, setWaveDuration] = useState(0)
@@ -160,14 +203,19 @@ export function Player({ song, onSongUpdate }: Props) {
     // Revenir à la grille détectée s'enregistre comme tel : une nouvelle analyse la remplacera.
     const saved = change === null || sameGrid(next, detectedGrid) ? null : next
     setGrid(next)
+    // Les sections posées sur un temps suivent la grille.
+    if (current !== null && next !== null) {
+      const followed = followGrid(sectionsRef.current, current.beats, next.beats)
+      if (followed !== sectionsRef.current) {
+        setSections(followed)
+        sectionsFollowed.current = true
+      }
+    }
     pendingGrid.current = saved
     window.clearTimeout(saveGridTimer.current)
-    const songId = song.id
     saveGridTimer.current = window.setTimeout(() => {
       saveGridTimer.current = undefined
-      api.updateSong(songId, { grid: saved }).then(onSongUpdate, () => {
-        // Échec de l'enregistrement : la grille reste utilisable localement.
-      })
+      saveSong({ grid: saved, ...followedSections() })
     }, GRID_SAVE_DELAY_MS)
   }
 
@@ -180,8 +228,7 @@ export function Player({ song, onSongUpdate }: Props) {
     const pending = saveGridTimer.current !== undefined
     window.clearTimeout(saveGridTimer.current)
     saveGridTimer.current = undefined
-    const change = pending ? { grid: pendingGrid.current, beatsPerBar } : { beatsPerBar }
-    api.updateSong(song.id, change).then(onSongUpdate, () => {})
+    saveSong(pending ? { grid: pendingGrid.current, beatsPerBar, ...followedSections() } : { beatsPerBar })
   }
 
   const setFixedTempo = (bpm: number) => {
@@ -320,6 +367,53 @@ export function Player({ song, onSongUpdate }: Props) {
 
   const goToStart = () => engineRef.current?.seek(0)
 
+  const saveSections = (next: Section[]) => {
+    setSections(next)
+    sectionsFollowed.current = false
+    saveSong({ sections: next })
+  }
+
+  /** Début de section : le temps fort le plus proche de la position de lecture. */
+  const sectionStartHere = () => {
+    const snapped = grid === null ? null : nearestDownbeatTime(grid, currentTime)
+    return Math.round(Math.max(0, snapped ?? currentTime) * 1000) / 1000
+  }
+
+  const addSection = () => {
+    const start = sectionStartHere()
+    const existing = sectionStartingAt(sections, start)
+    if (existing >= 0) return { index: existing, name: sections[existing].name }
+    const name = nextSectionName(sections)
+    const next = sortSections([...sections, { name, start }])
+    saveSections(next)
+    return { index: sectionStartingAt(next, start), name }
+  }
+
+  const renameSection = (index: number, name: string) =>
+    saveSections(sections.map((s, i) => (i === index ? { ...s, name } : s)))
+
+  const moveSectionHere = (index: number, name: string) => {
+    const start = sectionStartHere()
+    const existing = sectionStartingAt(sections, start)
+    if (existing >= 0 && existing !== index) return
+    saveSections(sortSections(sections.map((s, i) => (i === index ? { name, start } : s))))
+  }
+
+  const deleteSection = (index: number) => saveSections(sections.filter((_, i) => i !== index))
+
+  /** Lecture à partir du début de la section, toujours après un décompte s'il y a une grille. */
+  const playSection = async (index: number) => {
+    const current = engineRef.current
+    const section = sections[index]
+    if (!current || !section) return
+    current.pause()
+    current.seek(section.start)
+    const settings: CountIn | undefined =
+      grid !== null ? { beats: countIn.bars * grid.beatsPerBar, grid } : undefined
+    await current.play(settings)
+    setPlaying(current.isPlaying)
+  }
+
   const changeRate = (delta: number) => {
     setRate((r) => Math.round(Math.min(MAX_RATE, Math.max(MIN_RATE, r + delta)) * 100) / 100)
   }
@@ -398,6 +492,17 @@ export function Player({ song, onSongUpdate }: Props) {
         {waveWrapper && grid !== null && (
           <BeatGridOverlay wrapper={waveWrapper} duration={waveDuration} grid={grid} pxPerSec={pxPerSec} />
         )}
+        {waveWrapper && <SectionMarkers wrapper={waveWrapper} duration={waveDuration} sections={sections} />}
+        <Sections
+          sections={sections}
+          currentTime={currentTime}
+          onAdd={addSection}
+          onRename={renameSection}
+          onMoveHere={moveSectionHere}
+          onDelete={deleteSection}
+          onPlay={(index) => void playSection(index)}
+          disabled={!(load.kind === 'ready' && engine !== null)}
+        />
         {grid !== null && (
           <BeatGridControls
             grid={grid}

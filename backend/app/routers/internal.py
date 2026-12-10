@@ -14,6 +14,7 @@ from app.config import settings
 from app.db import SessionDep
 from app.models import Song, grid_is_manual
 from app.schemas import SongOut, StatusUpdate, TempoUpdate
+from app.sections import follow_beats
 
 router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
 
@@ -60,6 +61,8 @@ async def update_song_tempo(song_id: uuid.UUID, update: TempoUpdate, session: Se
         downbeats = group_bars(hints, len(update.beats), song.beats_per_bar)
         # On ne remplace pas une grille déjà réglée à la main.
         if not grid_is_manual(song):
+            # Les sections posées sur un temps suivent la nouvelle grille.
+            song.sections = follow_beats(song.sections, song.beats or [], update.beats)
             song.beats = update.beats
             song.downbeats = downbeats
         song.beats_detected = update.beats

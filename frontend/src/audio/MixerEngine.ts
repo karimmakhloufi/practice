@@ -26,6 +26,8 @@ const TIME_UPDATE_S = 0.05
 const GAIN_SMOOTHING_S = 0.015
 // Marge avant le premier clic, pour que tout soit programmé à temps sur l'horloge audio.
 const SCHEDULE_AHEAD_S = 0.15
+// Avance du silence du décompte sur l'heure courante (plus d'un bloc audio de 128 échantillons).
+const SILENCE_BACKDATE_S = 0.01
 const CLICK_VOLUME = 0.5
 // Métronome : clics programmés à l'avance sur l'horloge audio, par petites fenêtres.
 const METRONOME_LOOKAHEAD_S = 0.2
@@ -265,6 +267,11 @@ export class MixerEngine {
     )
     this.musicStartsAt = musicAt
 
+    // Silence pendant le décompte, même si la musique jouait encore (section lancée en pleine
+    // lecture). Signalsmith Stretch efface tout changement programmé à partir de maintenant quand
+    // on en programme un nouveau : un silence daté de maintenant serait effacé par la reprise
+    // programmée juste après, et la musique continuerait. Il est donc daté d'un peu avant.
+    void this.node.schedule({ active: false, output: this.ctx.currentTime - SILENCE_BACKDATE_S })
     void this.node.schedule({
       active: true,
       input: musicStart,

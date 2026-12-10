@@ -517,3 +517,62 @@ select:disabled {
 .beat-grid .muted {
   font-variant-numeric: tabular-nums;
 }
+
+/* Sections du morceau : une pastille par section (lecture depuis son début, modification). */
+.sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.section-chip {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.section-chip > button,
+.section-chip > input {
+  border-radius: 0;
+}
+
+.section-chip > :first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.section-chip > :last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.section-chip > :not(:first-child) {
+  margin-left: -1px;
+}
+
+.section-chip.current .section-play {
+  border-color: var(--accent);
+  background: rgba(232, 163, 61, 0.15);
+}
+
+.section-play .muted {
+  font-size: 0.8rem;
+  margin-left: 0.25rem;
+}
+
+.section-edit {
+  padding: 0.45rem 0.6rem;
+  color: var(--muted);
+}
+
+.section-chip input {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--accent);
+  padding: 0.45rem 0.6rem;
+  width: 10rem;
+}
+
+.section-chip .danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}

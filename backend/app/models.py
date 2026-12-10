@@ -50,6 +50,9 @@ class Song(Base):
     downbeat_hints: Mapped[list[int] | None] = mapped_column(JSONB)
     beats_per_bar: Mapped[int] = mapped_column(default=4, server_default="4")
 
+    # Sections du morceau (intro, couplet 1…) : [{"name": str, "start": s}], par début croissant.
+    sections: Mapped[list[dict]] = mapped_column(JSONB, default=list, server_default="[]")
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # owner_id arrivera en semaine 5, avec les comptes utilisateurs (nouvelle migration Alembic).

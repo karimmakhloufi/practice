@@ -10,12 +10,20 @@ from app.bars import MAX_BEATS_PER_BAR, MIN_BEATS_PER_BAR
 SongStatus = Literal["uploaded", "queued", "processing", "ready", "failed"]
 TempoStatus = Literal["none", "queued", "done", "failed"]
 
-# Garde-fou sur une grille envoyée par le navigateur.
+# Garde-fous sur ce qu'envoie le navigateur.
 MAX_BEATS = 20_000
+MAX_SECTIONS = 100
 
 
 def _increasing(values: list[float] | list[int]) -> bool:
     return all(later > earlier for earlier, later in pairwise(values))
+
+
+class Section(BaseModel):
+    """Passage nommé du morceau (intro, couplet 1…), de son début au début de la suivante."""
+
+    name: str = Field(min_length=1, max_length=60)
+    start: float = Field(ge=0)
 
 
 class SongOut(BaseModel):
@@ -35,6 +43,7 @@ class SongOut(BaseModel):
     downbeats: list[int] | None
     downbeats_detected: list[int] | None
     beats_per_bar: int
+    sections: list[Section]
     created_at: datetime
 
 
@@ -43,11 +52,13 @@ class SongUpdate(BaseModel):
 
     beats (avec downbeats) : grille réglée à la main ; à null, retour à la grille détectée.
     beats_per_bar : signature (temps par mesure), appliquée après la grille éventuelle.
+    sections : liste complète des sections, qui remplace l'ancienne.
     """
 
     beats: list[float] | None = Field(default=None, min_length=2, max_length=MAX_BEATS)
     downbeats: list[int] | None = Field(default=None, max_length=MAX_BEATS)
     beats_per_bar: int | None = Field(default=None, ge=MIN_BEATS_PER_BAR, le=MAX_BEATS_PER_BAR)
+    sections: list[Section] | None = Field(default=None, max_length=MAX_SECTIONS)
 
     @model_validator(mode="after")
     def _check(self) -> "SongUpdate":
