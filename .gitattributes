@@ -1,0 +1,2 @@
+# Fins de ligne LF dans le dépôt (le serveur de production tourne sous Linux)
+* text=auto eol=lf

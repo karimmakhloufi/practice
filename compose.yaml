@@ -1,0 +1,26 @@
+# Services d'infrastructure pour le développement : PostgreSQL et Redis.
+# L'API, le worker et le frontend tournent directement sur la machine (voir README.md).
+# La configuration de production (api, worker, Caddy) viendra en semaine 5.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: practice
+      POSTGRES_PASSWORD: practice
+      POSTGRES_DB: practice
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U practice"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+volumes:
+  pgdata:

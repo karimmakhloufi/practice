@@ -1,0 +1,19 @@
+# Fichiers audio importés et pistes séparées
+storage/
+
+# Configuration locale
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Réglages locaux de l’éditeur
+.vscode/

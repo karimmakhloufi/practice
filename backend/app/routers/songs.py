@@ -1,0 +1,132 @@
+import hashlib
+import uuid
+from pathlib import Path
+
+import mutagen
+from fastapi import APIRouter, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.constants import ALLOWED_EXTENSIONS, STEMS
+from app.db import SessionDep
+from app.models import Song
+from app.schemas import SongOut
+from app.storage import stem_path, upload_path
+
+router = APIRouter(prefix="/api/songs", tags=["songs"])
+
+CHUNK_SIZE = 1024 * 1024
+
+
+async def _get_song(song_id: uuid.UUID, session: AsyncSession) -> Song:
+    song = await session.get(Song, song_id)
+    if song is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Morceau introuvable")
+    return song
+
+
+def _read_tags(path: Path) -> tuple[str | None, str | None, float | None]:
+    """Lit titre, artiste et durée dans les tags du fichier (ID3, Vorbis, MP4…)."""
+    try:
+        audio = mutagen.File(path, easy=True)
+    except mutagen.MutagenError:
+        return None, None, None
+    if audio is None:
+        return None, None, None
+    tags = audio.tags or {}
+
+    def first(key: str) -> str | None:
+        values = tags.get(key)
+        if not values:
+            return None
+        return str(values[0]).strip() or None
+
+    duration = getattr(audio.info, "length", None)
+    return first("title"), first("artist"), duration
+
+
+@router.post("", response_model=SongOut, status_code=status.HTTP_201_CREATED)
+async def upload_song(file: UploadFile, response: Response, session: SessionDep) -> Song:
+    original_name = file.filename or "morceau"
+    ext = Path(original_name).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            f"Format non pris en charge. Formats acceptés : {', '.join(sorted(ALLOWED_EXTENSIONS))}",
+        )
+
+    # Écriture sur disque en calculant l'empreinte au passage.
+    stored_name = f"{uuid.uuid4().hex}{ext}"
+    dest = upload_path(stored_name)
+    digest = hashlib.sha256()
+    with dest.open("wb") as out:
+        while chunk := await file.read(CHUNK_SIZE):
+            digest.update(chunk)
+            out.write(chunk)
+    sha256 = digest.hexdigest()
+
+    # Même fichier déjà importé : on renvoie le morceau existant.
+    existing = await session.scalar(select(Song).where(Song.sha256 == sha256))
+    if existing is not None:
+        dest.unlink(missing_ok=True)
+        response.status_code = status.HTTP_200_OK
+        return existing
+
+    title, artist, duration = _read_tags(dest)
+    song = Song(
+        title=title or Path(original_name).stem,
+        artist=artist,
+        duration_s=duration,
+        sha256=sha256,
+        filename=stored_name,
+    )
+    session.add(song)
+    await session.commit()
+    return song
+
+
+@router.get("", response_model=list[SongOut])
+async def list_songs(session: SessionDep) -> list[Song]:
+    result = await session.scalars(select(Song).order_by(Song.created_at.desc()))
+    return list(result)
+
+
+@router.get("/{song_id}", response_model=SongOut)
+async def get_song(song_id: uuid.UUID, session: SessionDep) -> Song:
+    return await _get_song(song_id, session)
+
+
+@router.get("/{song_id}/audio")
+async def get_song_audio(song_id: uuid.UUID, session: SessionDep) -> FileResponse:
+    song = await _get_song(song_id, session)
+    return FileResponse(upload_path(song.filename))
+
+
+@router.get("/{song_id}/stems/{stem}")
+async def get_stem(song_id: uuid.UUID, stem: str, session: SessionDep) -> FileResponse:
+    song = await _get_song(song_id, session)
+    if stem not in STEMS or stem not in song.stems:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Piste introuvable")
+    return FileResponse(stem_path(str(song.id), stem), media_type="audio/mpeg")
+
+
+@router.post("/{song_id}/separate", response_model=SongOut)
+async def separate_song(song_id: uuid.UUID, request: Request, session: SessionDep) -> Song:
+    """Met la séparation des pistes dans la file de tâches du worker."""
+    song = await _get_song(song_id, session)
+    if song.status in ("queued", "processing"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Séparation déjà en cours")
+    if song.status == "ready":
+        return song
+
+    song.status = "queued"
+    song.error = None
+    await session.commit()
+    try:
+        await request.app.state.arq.enqueue_job("separate_song", str(song.id), song.filename)
+    except Exception:
+        song.status = "uploaded"
+        await session.commit()
+        raise
+    return song
