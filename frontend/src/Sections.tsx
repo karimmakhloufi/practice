@@ -64,7 +64,7 @@ type Props = {
   /** Déplace la section à la position de lecture, avec son nom (éventuellement modifié). */
   onMoveHere: (index: number, name: string) => void
   onDelete: (index: number) => void
-  /** Lance la lecture au début de la section, après un décompte. */
+  /** Lance la lecture au début de la section (après le décompte s'il est activé). */
   onPlay: (index: number) => void
   disabled: boolean
 }
@@ -145,7 +145,7 @@ export function Sections({ sections, currentTime, onAdd, onRename, onMoveHere, o
               className="section-play"
               onClick={() => onPlay(i)}
               disabled={disabled}
-              title={`Lire à partir de ${section.name}, après le décompte`}
+              title={`Lire à partir de ${section.name} (après le décompte s'il est activé)`}
             >
               ▶ {section.name} <span className="muted">{formatTime(section.start)}</span>
             </button>

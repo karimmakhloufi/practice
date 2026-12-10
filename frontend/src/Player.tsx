@@ -356,12 +356,14 @@ export function Player({ song, onSongUpdate }: Props) {
   }, [engine, metronome.enabled, metronome.withDrums, grid])
   useEffect(() => engine?.setMetronomeVolume(metronome.volume), [engine, metronome.volume])
 
+  /** Décompte avant la lecture, si la case est cochée et qu'il y a une grille. */
+  const countInSettings = (): CountIn | undefined =>
+    countIn.enabled && grid !== null ? { beats: countIn.bars * grid.beatsPerBar, grid } : undefined
+
   const togglePlay = async () => {
     const current = engineRef.current
     if (!current) return
-    const settings: CountIn | undefined =
-      countIn.enabled && grid !== null ? { beats: countIn.bars * grid.beatsPerBar, grid } : undefined
-    await current.toggle(settings)
+    await current.toggle(countInSettings())
     setPlaying(current.isPlaying)
   }
 
@@ -401,16 +403,14 @@ export function Player({ song, onSongUpdate }: Props) {
 
   const deleteSection = (index: number) => saveSections(sections.filter((_, i) => i !== index))
 
-  /** Lecture à partir du début de la section, toujours après un décompte s'il y a une grille. */
+  /** Lecture à partir du début de la section, après le décompte s'il est activé. */
   const playSection = async (index: number) => {
     const current = engineRef.current
     const section = sections[index]
     if (!current || !section) return
     current.pause()
     current.seek(section.start)
-    const settings: CountIn | undefined =
-      grid !== null ? { beats: countIn.bars * grid.beatsPerBar, grid } : undefined
-    await current.play(settings)
+    await current.play(countInSettings())
     setPlaying(current.isPlaying)
   }
 
