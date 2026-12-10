@@ -1,6 +1,6 @@
 # Practice : apprendre des morceaux à la guitare
 
-Appli web pour s'entraîner sur un backing track (le morceau original sans la guitare), avec boucle A-B, ralenti et paroles. Le plan complet est dans [PLAN.md](PLAN.md).
+Appli web pour s'entraîner sur un backing track (le morceau original sans la guitare), avec mixer de pistes, ralenti, transposition et paroles. Le plan complet est dans [PLAN.md](PLAN.md).
 
 ## Structure
 

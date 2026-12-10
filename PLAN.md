@@ -8,10 +8,10 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 |---|---|---|
 | **MVP** | Import d'un morceau (MP3, FLAC, WAV) | Travailler sur ses propres fichiers |
 | **MVP** | Séparation des pistes pour retirer la guitare | Le backing track est créé à partir du morceau original |
-| **MVP** | Lecteur d'entraînement : boucle A-B, ralenti sans changer la hauteur, transposition | Travailler un passage difficile en boucle |
+| **MVP** | Lecteur d'entraînement : ralenti sans changer la hauteur, transposition | Travailler un passage difficile à son rythme |
 | **MVP** | Paroles synchronisées qui défilent | Chanter et jouer en même temps |
 | **MVP** | Comptes utilisateurs sur invitation, chacun avec sa bibliothèque | Réserver l'accès au petit cercle |
-| V2 | Détection du tempo et des accords, métronome, décompte avant la boucle | Voir les accords au bon moment |
+| V2 | Détection du tempo et des accords, métronome, décompte avant la lecture | Voir les accords au bon moment |
 | V2 | Bibliothèque de morceaux, sections nommées (couplet, refrain, solo), notes | Organiser son travail |
 | V3 | Suivi de progression (tempo atteint par section, temps de pratique) | Rester motivé |
 | V3 | Accordeur, enregistrement de sa prise par-dessus le backing track | S'écouter jouer |
@@ -26,7 +26,7 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 - Les paroles sont protégées par le droit d'auteur : sans problème pour un usage personnel, à prendre en compte si l'appli devient publique.
 
 **Lecture audio** :
-- Côté web : Web Audio API, avec **wavesurfer.js** pour afficher la forme d'onde et les régions de boucle.
+- Côté web : Web Audio API, avec **wavesurfer.js** pour afficher la forme d'onde.
 - Pour ralentir sans changer la hauteur : **SoundTouch** (soundtouchjs) ou **Rubber Band** (meilleure qualité). On peut aussi pré-calculer les versions à 70 %, 80 % et 90 % côté serveur.
 
 **Analyse (V2)** :
@@ -39,7 +39,7 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 ┌──────────────────────────────┐        ┌──────────────────────────────┐
 │ Frontend (React + TS, Vite)   │  HTTP  │ Backend Python (FastAPI)     │
 │ - lecteur + mixer de pistes  │◄──────►│ - Demucs (séparation)        │
-│ - boucle A-B, vitesse        │        │ - LRCLIB / Whisper (paroles) │
+│ - vitesse, transposition     │        │ - LRCLIB / Whisper (paroles) │
 │ - paroles défilantes         │        │ - tempo / accords            │
 └──────────────────────────────┘        │ - PostgreSQL + fichiers      │
                                         └──────────────────────────────┘
@@ -55,10 +55,10 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 
 ## 4. Étapes de développement
 
-1. **Semaine 1, lecteur de base** : import d'un fichier, forme d'onde, lecture et pause, boucle A-B, vitesse de 50 à 100 %.
+1. **Semaine 1, lecteur de base** : import d'un fichier, forme d'onde, lecture et pause, vitesse de 50 à 100 %.
 2. ✅ **Semaine 2, séparation** (fait : mixer 6 pistes avec activation, solo, volume, préréglages, raccourcis 1 à 6, et transposition ; moteur Signalsmith Stretch à 12 canaux pour garder les pistes synchronisées) : endpoint `/songs/{id}/separate` qui met une tâche Demucs dans la file, worker séparé, puis un mixer avec un volume et un bouton muet par piste.
 3. **Semaine 3, paroles** : recherche sur LRCLIB par artiste et titre (lus dans les tags ID3), affichage qui défile, et décalage ajustable à ±0,5 s si ce n'est pas synchro.
-4. **Semaine 4, finitions du MVP** : bibliothèque, sections nommées, raccourcis clavier (espace, `[` et `]` pour la boucle, `+` et `-` pour la vitesse). Les raccourcis comptent beaucoup quand on a la guitare dans les mains.
+4. **Semaine 4, finitions du MVP** : bibliothèque, sections nommées, raccourcis clavier (espace, `+` et `-` pour la vitesse, `1` à `6` pour les pistes). Les raccourcis comptent beaucoup quand on a la guitare dans les mains.
 5. **Semaine 5, comptes et mise en ligne** : comptes utilisateurs (voir section 7), puis déploiement sur le VPS.
 6. **Ensuite** : accords et tempo, métronome, suivi de progression, accordeur.
 
@@ -127,7 +127,7 @@ Le bouton « solo guitare » du mixer de pistes permet d'écouter la guitare ori
 
 **Décision : version web pour un petit cercle, hébergée sur un serveur.** Le PC perso sert uniquement au développement, sur CPU (pas de GPU ni de CUDA).
 
-Le serveur ne travaille qu'une fois par morceau (séparation, paroles, analyse) et garde le résultat. Tout le reste (lecture, boucle, ralenti, paroles) se passe dans le navigateur. Un serveur sans GPU convient donc pour un petit cercle.
+Le serveur ne travaille qu'une fois par morceau (séparation, paroles, analyse) et garde le résultat. Tout le reste (lecture, ralenti, paroles) se passe dans le navigateur. Un serveur sans GPU convient donc pour un petit cercle.
 
 | Machine | Demucs, morceau de ~4 min |
 |---|---|
@@ -169,4 +169,4 @@ Le serveur ne travaille qu'une fois par morceau (séparation, paroles, analyse) 
 6. ~~**Authentification**~~ → tranché : **comptes avec lien d'invitation et mot de passe**, gérés dans l'appli (section 7). Pas de connexion Google ou Facebook pour l'instant. Si besoin plus tard, Google se branche facilement avec Authlib (OpenID Connect).
 7. ~~**Base de données**~~ → tranché : **PostgreSQL**, avec SQLAlchemy et Alembic.
 
-Prochaine étape : créer le squelette du projet (backend FastAPI + worker + Redis + PostgreSQL, frontend React/Vite, Docker Compose, premier lecteur avec boucle et vitesse).
+Prochaine étape : créer le squelette du projet (backend FastAPI + worker + Redis + PostgreSQL, frontend React/Vite, Docker Compose, premier lecteur avec vitesse).

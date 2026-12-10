@@ -213,23 +213,6 @@ kbd {
   width: 140px;
 }
 
-.checkbox {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.checkbox input {
-  accent-color: var(--accent);
-}
-
-.loop-info {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .shortcuts {
   margin: 0;
   font-size: 0.85rem;

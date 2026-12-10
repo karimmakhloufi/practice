@@ -5,11 +5,6 @@ export type StemSource = {
   url: string
 }
 
-export type Loop = {
-  start: number
-  end: number
-}
-
 type TimeListener = (time: number) => void
 
 const SAMPLE_RATE = 44100
@@ -20,8 +15,7 @@ const GAIN_SMOOTHING_S = 0.015
  * Moteur de lecture multipiste.
  *
  * Toutes les pistes (stéréo) sont chargées dans UN SEUL nœud Signalsmith Stretch à 2 × N canaux :
- * elles sont ralenties et transposées ensemble, donc restent synchronisées à l'échantillon près,
- * y compris quand la boucle redémarre. Le signal est ensuite redécoupé piste par piste pour
+ * elles sont ralenties et transposées ensemble, donc restent synchronisées à l'échantillon près. Le signal est ensuite redécoupé piste par piste pour
  * appliquer un volume à chacune, puis remixé en stéréo.
  *
  *   [Stretch 2N canaux] → [Splitter] → (L,R) piste 1 → [Gain] ┐
@@ -44,7 +38,6 @@ export class MixerEngine {
   private position = 0
   private rate = 1
   private semitones = 0
-  private loop: Loop | null = null
   private disposed = false
 
   private constructor(
@@ -153,8 +146,6 @@ export class MixerEngine {
 
     let start = this.position
     if (start >= this.duration - 0.01) start = 0
-    // Boucle active et position en dehors : on repart du début de la boucle.
-    if (this.loop && (start < this.loop.start || start >= this.loop.end)) start = this.loop.start
 
     this.position = start
     this.playing = true
@@ -163,7 +154,6 @@ export class MixerEngine {
       input: start,
       rate: this.rate,
       semitones: this.semitones,
-      ...this.loopParams(),
     })
     this.emitTime(start)
   }
@@ -198,18 +188,6 @@ export class MixerEngine {
     if (!this.disposed) void this.node.schedule({ semitones })
   }
 
-  /** null désactive la boucle. */
-  setLoop(loop: Loop | null): void {
-    this.loop = loop && loop.end - loop.start > 0.05 ? loop : null
-    if (this.disposed) return
-    void this.node.schedule(this.loopParams())
-    // En cours de lecture hors de la nouvelle boucle : on saute à son début.
-    if (this.playing && this.loop) {
-      const t = this.node.inputTime
-      if (t < this.loop.start || t >= this.loop.end) this.seek(this.loop.start)
-    }
-  }
-
   setStemGain(name: string, value: number): void {
     const gain = this.gains.get(name)
     if (!gain || this.disposed) return
@@ -226,13 +204,9 @@ export class MixerEngine {
     await this.ctx.close()
   }
 
-  private loopParams(): { loopStart: number; loopEnd: number } {
-    return this.loop ? { loopStart: this.loop.start, loopEnd: this.loop.end } : { loopStart: 0, loopEnd: 0 }
-  }
-
   private onNodeTime(time: number): void {
     if (!this.playing) return
-    if (!this.loop && time >= this.duration) {
+    if (time >= this.duration) {
       this.pause()
       this.position = this.duration
       this.emitTime(this.duration)

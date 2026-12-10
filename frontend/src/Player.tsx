@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
-import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.js'
 import { api, type Song } from './api'
-import { MixerEngine, type Loop, type StemSource } from './audio/MixerEngine'
+import { MixerEngine, type StemSource } from './audio/MixerEngine'
 import { formatTime } from './format'
 import { Mixer } from './Mixer'
 import {
@@ -30,10 +29,10 @@ type LoadState =
   | { kind: 'error'; message: string }
 
 /**
- * Lecteur d'entraînement : pistes séparées mixables, boucle A-B, ralenti et transposition.
+ * Lecteur d'entraînement : pistes séparées mixables, ralenti et transposition.
  *
  * La lecture passe par MixerEngine (toutes les pistes synchronisées). wavesurfer.js ne sert
- * qu'à afficher la forme d'onde du morceau original et à dessiner la boucle.
+ * qu'à afficher la forme d'onde du morceau original et à se déplacer dans le morceau.
  */
 export function Player({ song }: Props) {
   const separated = song.status === 'ready' && song.stems.length > 0
@@ -44,7 +43,6 @@ export function Player({ song }: Props) {
 
   const containerRef = useRef<HTMLDivElement>(null)
   const wavesurferRef = useRef<WaveSurfer | null>(null)
-  const loopRegionRef = useRef<Region | null>(null)
   const engineRef = useRef<MixerEngine | null>(null)
 
   const [engine, setEngine] = useState<MixerEngine | null>(null)
@@ -53,8 +51,6 @@ export function Player({ song }: Props) {
   const [currentTime, setCurrentTime] = useState(0)
   const [rate, setRate] = useState(1)
   const [semitones, setSemitones] = useState(0)
-  const [loopEnabled, setLoopEnabled] = useState(true)
-  const [loop, setLoop] = useState<Loop | null>(null)
   const [stems, setStems] = useState<StemsState>(() => initialStems(stemNames))
 
   // Forme d'onde (affichage seulement), recréée à chaque changement de morceau.
@@ -72,39 +68,13 @@ export function Player({ song }: Props) {
       barGap: 1,
       barRadius: 2,
     })
-    const regions = ws.registerPlugin(RegionsPlugin.create())
-    regions.enableDragSelection({ color: 'rgba(232, 163, 61, 0.25)' })
-
-    const syncLoop = (region: Region | null) => {
-      loopRegionRef.current = region
-      setLoop(region ? { start: region.start, end: region.end } : null)
-    }
-    regions.on('region-created', (region) => {
-      for (const other of regions.getRegions()) {
-        if (other !== region) other.remove()
-      }
-      syncLoop(region)
-    })
-    regions.on('region-updated', (region) => syncLoop(region))
-    regions.on('region-removed', (region) => {
-      if (loopRegionRef.current === region) syncLoop(null)
-    })
-    regions.on('region-clicked', (region, event) => {
-      event.stopPropagation()
-      const current = engineRef.current
-      if (!current) return
-      current.seek(region.start)
-      void current.play().then(() => setPlaying(current.isPlaying))
-    })
     // Clic sur la forme d'onde : on déplace la lecture du mixer.
     ws.on('interaction', (time) => engineRef.current?.seek(time))
 
     wavesurferRef.current = ws
     return () => {
       wavesurferRef.current = null
-      loopRegionRef.current = null
       ws.destroy()
-      setLoop(null)
     }
   }, [song.id])
 
@@ -162,7 +132,6 @@ export function Player({ song }: Props) {
 
   useEffect(() => engine?.setRate(rate), [engine, rate])
   useEffect(() => engine?.setSemitones(semitones), [engine, semitones])
-  useEffect(() => engine?.setLoop(loopEnabled ? loop : null), [engine, loop, loopEnabled])
 
   const togglePlay = async () => {
     const current = engineRef.current
@@ -170,8 +139,6 @@ export function Player({ song }: Props) {
     await current.toggle()
     setPlaying(current.isPlaying)
   }
-
-  const clearLoop = () => loopRegionRef.current?.remove()
 
   const changeRate = (delta: number) => {
     setRate((r) => Math.round(Math.min(MAX_RATE, Math.max(MIN_RATE, r + delta)) * 100) / 100)
@@ -211,13 +178,6 @@ export function Player({ song }: Props) {
           break
         case '-':
           changeRate(-RATE_STEP)
-          break
-        case 'l':
-        case 'L':
-          setLoopEnabled((v) => !v)
-          break
-        case 'Escape':
-          clearLoop()
           break
       }
     }
@@ -276,29 +236,9 @@ export function Player({ song }: Props) {
           </span>
         </div>
 
-        <div className="controls">
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={loopEnabled}
-              onChange={(e) => setLoopEnabled(e.target.checked)}
-            />
-            Boucle
-          </label>
-          {loop ? (
-            <span className="loop-info">
-              {formatTime(loop.start)} → {formatTime(loop.end)}
-              <button onClick={clearLoop}>Supprimer</button>
-            </span>
-          ) : (
-            <span className="muted">Glisse sur la forme d'onde pour créer une boucle</span>
-          )}
-        </div>
-
         <p className="shortcuts muted">
           Raccourcis : <kbd>Espace</kbd> lecture/pause · <kbd>+</kbd> <kbd>-</kbd> vitesse ·{' '}
-          <kbd>1</kbd>…<kbd>{stemNames.length}</kbd> activer/couper une piste · <kbd>L</kbd> boucle
-          on/off · <kbd>Échap</kbd> supprimer la boucle
+          <kbd>1</kbd>…<kbd>{stemNames.length}</kbd> activer/couper une piste
         </p>
       </section>
 
