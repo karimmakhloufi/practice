@@ -74,8 +74,8 @@ services:
     environment: *backend-env
     volumes:
       - ./storage:/storage
-      # Modèles Demucs téléchargés au premier lancement, conservés entre les redémarrages.
-      - torch-cache:/root/.cache/torch
+      # Modèles Demucs (Hugging Face) téléchargés au premier lancement, conservés entre les redémarrages.
+      - model-cache:/root/.cache
     depends_on:
       redis:
         condition: service_healthy
@@ -116,4 +116,4 @@ services:
 
 volumes:
   pgdata:
-  torch-cache:
+  model-cache:
