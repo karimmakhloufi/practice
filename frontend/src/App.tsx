@@ -48,7 +48,8 @@ export default function App() {
       s.status === 'queued' ||
       s.status === 'processing' ||
       s.tempo_status === 'queued' ||
-      s.sections_status === 'queued',
+      s.sections_status === 'queued' ||
+      s.lyrics_status === 'queued',
   )
   useEffect(() => {
     if (!busy) return

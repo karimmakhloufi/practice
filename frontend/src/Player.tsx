@@ -18,6 +18,7 @@ import { useTapTempo } from './bpm'
 import { Tempo } from './Tempo'
 import { BeatGridControls, BeatGridOverlay, FINE_NUDGE_S, NUDGE_S, ZOOM_LEVELS } from './BeatGrid'
 import { SectionMarkers, Sections } from './Sections'
+import { Lyrics } from './Lyrics'
 import { followGrid, nextSectionName, sectionStartingAt, sortSections } from './sectionList'
 import {
   effectiveGain,
@@ -248,6 +249,32 @@ export function Player({ song, onSongUpdate }: Props) {
   const analyze = useCallback(() => {
     api.analyzeSong(song.id).then(onSongUpdate, () => {})
   }, [song.id, onSongUpdate])
+
+  // Décalage des paroles : réglé localement tout de suite, enregistré à la fin des réglages.
+  const [lyricsOffset, setLyricsOffset] = useState(song.lyrics_offset)
+  const saveOffsetTimer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (saveOffsetTimer.current === undefined) setLyricsOffset(song.lyrics_offset)
+  }, [song.id, song.lyrics_offset])
+  const changeLyricsOffset = (offset: number) => {
+    const rounded = Math.round(offset * 1000) / 1000
+    setLyricsOffset(rounded)
+    window.clearTimeout(saveOffsetTimer.current)
+    saveOffsetTimer.current = window.setTimeout(() => {
+      saveOffsetTimer.current = undefined
+      saveSong({ lyricsOffset: rounded })
+    }, GRID_SAVE_DELAY_MS)
+  }
+
+  const fetchLyrics = useCallback(() => {
+    api.fetchLyrics(song.id).then(onSongUpdate, () => {})
+  }, [song.id, onSongUpdate])
+
+  // Paroles jamais cherchées (morceau importé avant la recherche automatique) : on la lance.
+  const lyricsNeverFetched = song.lyrics_status === 'none'
+  useEffect(() => {
+    if (lyricsNeverFetched) fetchLyrics()
+  }, [lyricsNeverFetched, fetchLyrics])
 
   const detectSections = useCallback(() => {
     api.detectSections(song.id).then(onSongUpdate, () => {})
@@ -521,6 +548,15 @@ export function Player({ song, onSongUpdate }: Props) {
             detectSections()
           }}
           disabled={!(load.kind === 'ready' && engine !== null)}
+        />
+        <Lyrics
+          lyrics={song.lyrics}
+          status={song.lyrics_status}
+          offset={lyricsOffset}
+          currentTime={currentTime}
+          onSeek={(time) => engineRef.current?.seek(time)}
+          onOffset={changeLyricsOffset}
+          onFetch={fetchLyrics}
         />
         {grid !== null && (
           <BeatGridControls

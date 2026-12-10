@@ -576,3 +576,95 @@ select:disabled {
   border-color: var(--danger);
   color: var(--danger);
 }
+
+/* Paroles en karaoké : la ligne chantée se remplit au fil du chant (--progress). */
+@property --progress {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
+.lyrics {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.lyrics-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.lyrics-offset {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.lyrics-offset button {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.lyrics-source {
+  margin-left: auto;
+  font-size: 0.8rem;
+}
+
+.karaoke {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 9.5rem;
+  text-align: center;
+}
+
+.karaoke-line {
+  background: none;
+  border: none;
+  padding: 0.1rem 0.5rem;
+  font-size: 1.15rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.karaoke-line:hover:not(:disabled) .karaoke-text {
+  text-decoration: underline dotted;
+}
+
+.karaoke-line.past {
+  opacity: 0.5;
+}
+
+.karaoke-line.current {
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+
+.karaoke-line.current .karaoke-text {
+  background: linear-gradient(90deg, var(--accent) var(--progress), var(--text) var(--progress));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transition: --progress 0.06s linear;
+}
+
+.karaoke-line.waiting {
+  font-size: 1.7rem;
+}
+
+.lyrics-plain {
+  max-height: 20rem;
+  overflow-y: auto;
+  text-align: center;
+  color: var(--text);
+}
+
+.lyrics-plain p {
+  margin: 0.2rem 0;
+}

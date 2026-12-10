@@ -12,9 +12,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from app.bars import group_bars
 from app.config import settings
 from app.db import SessionDep
-from app.jobs import enqueue_sections
+from app.jobs import enqueue_lyrics, enqueue_sections
 from app.models import Song, grid_is_manual, sections_are_manual
-from app.schemas import SectionsUpdate, SongOut, StatusUpdate, TempoUpdate
+from app.schemas import LyricsUpdate, SectionsUpdate, SongOut, StatusUpdate, TempoUpdate
 from app.sections import follow_beats
 
 router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
@@ -53,6 +53,14 @@ async def update_song_status(
         and not sections_are_manual(song)
     ):
         await enqueue_sections(song, request, session)
+    # Paroles trouvées mais pas encore calées sur le chant : on les cale avec la piste vocale.
+    if (
+        update.status == "ready"
+        and song.lyrics_status == "done"
+        and song.lyrics is not None
+        and not song.lyrics.get("aligned")
+    ):
+        await enqueue_lyrics(song, request, session)
     return song
 
 
@@ -114,5 +122,24 @@ async def update_song_sections(
         if not sections_are_manual(song):
             song.sections = detected
         song.sections_detected = detected
+    await session.commit()
+    return song
+
+
+@router.post(
+    "/songs/{song_id}/lyrics",
+    response_model=SongOut,
+    dependencies=[Depends(check_worker_token)],
+)
+async def update_song_lyrics(song_id: uuid.UUID, update: LyricsUpdate, session: SessionDep) -> Song:
+    song = await session.get(Song, song_id)
+    if song is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Morceau introuvable")
+
+    song.lyrics_status = update.status
+    if update.status == "done" and update.lyrics is not None:
+        song.lyrics = update.lyrics.model_dump()
+        # Nouveau calage : l'ancien réglage du décalage ne vaut plus.
+        song.lyrics_offset = 0.0
     await session.commit()
     return song

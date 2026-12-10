@@ -9,7 +9,7 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 | **MVP** | Import d'un morceau (MP3, FLAC, WAV), et suppression | Travailler sur ses propres fichiers |
 | **MVP** | Séparation des pistes pour retirer la guitare | Le backing track est créé à partir du morceau original |
 | **MVP** | Lecteur d'entraînement : ralenti sans changer la hauteur, transposition | Travailler un passage difficile à son rythme |
-| **MVP** | Paroles synchronisées qui défilent | Chanter et jouer en même temps |
+| ✅ | Paroles cherchées automatiquement sur LRCLIB, calées sur le chant de la piste vocale (décalage global puis attaque de chaque ligne), affichées en karaoké (ligne qui se remplit, clic pour y aller, décalage réglable) | Chanter et jouer en même temps |
 | **MVP** | Comptes utilisateurs sur invitation, chacun avec sa bibliothèque | Réserver l'accès au petit cercle |
 | ✅ | Grille des temps détectée automatiquement (beat_this : chaque temps et les temps forts, donc tempo variable suivi, ex. Dammit 207–231 BPM), y compris pour les morceaux importés avant, et réglable (décalage, temps fort ici par passage, ×2, ÷2, tempo fixe saisi ou tapé, signature 4/4 par défaut ou 2/4 à 7/4, prise en compte pour regrouper les temps forts détectés en mesures), décompte d'une ou deux mesures avant la lecture, piste métronome dans le mixer (calée sur la grille des temps, suit le ralenti, s'arrête au choix à l'arrivée de la batterie repérée sur la piste séparée ou continue avec elle) | Partir et rester en rythme |
 | V2 | Détection des accords | Voir les accords au bon moment |

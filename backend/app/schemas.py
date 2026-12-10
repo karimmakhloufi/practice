@@ -9,6 +9,7 @@ from app.bars import MAX_BEATS_PER_BAR, MIN_BEATS_PER_BAR
 
 SongStatus = Literal["uploaded", "queued", "processing", "ready", "failed"]
 TempoStatus = Literal["none", "queued", "done", "failed"]
+LyricsStatus = Literal["none", "queued", "done", "not_found", "failed"]
 
 # Garde-fous sur ce qu'envoie le navigateur.
 MAX_BEATS = 20_000
@@ -24,6 +25,24 @@ class Section(BaseModel):
 
     name: str = Field(min_length=1, max_length=60)
     start: float = Field(ge=0)
+
+
+class LyricsLine(BaseModel):
+    start: float | None
+    end: float | None
+    text: str
+
+
+class Lyrics(BaseModel):
+    """Paroles d'un morceau. timing : synced (temps de ligne fiables), approximate (paroles
+    brutes réparties sur le chant), none (pas de temps)."""
+
+    source: str
+    id: int
+    timing: Literal["synced", "approximate", "none"]
+    # Calées sur le chant de la piste vocale séparée.
+    aligned: bool
+    lines: list[LyricsLine]
 
 
 class SongOut(BaseModel):
@@ -45,6 +64,9 @@ class SongOut(BaseModel):
     beats_per_bar: int
     sections: list[Section]
     sections_status: TempoStatus
+    lyrics: Lyrics | None
+    lyrics_status: LyricsStatus
+    lyrics_offset: float
     created_at: datetime
 
 
@@ -54,12 +76,14 @@ class SongUpdate(BaseModel):
     beats (avec downbeats) : grille réglée à la main ; à null, retour à la grille détectée.
     beats_per_bar : signature (temps par mesure), appliquée après la grille éventuelle.
     sections : liste complète des sections, qui remplace l'ancienne.
+    lyrics_offset : décalage des paroles (s).
     """
 
     beats: list[float] | None = Field(default=None, min_length=2, max_length=MAX_BEATS)
     downbeats: list[int] | None = Field(default=None, max_length=MAX_BEATS)
     beats_per_bar: int | None = Field(default=None, ge=MIN_BEATS_PER_BAR, le=MAX_BEATS_PER_BAR)
     sections: list[Section] | None = Field(default=None, max_length=MAX_SECTIONS)
+    lyrics_offset: float | None = Field(default=None, ge=-30, le=30)
 
     @model_validator(mode="after")
     def _check(self) -> "SongUpdate":
@@ -91,6 +115,13 @@ class SectionsUpdate(BaseModel):
 
     status: Literal["done", "failed"]
     sections: list[Section] = Field(default=[], max_length=MAX_SECTIONS)
+
+
+class LyricsUpdate(BaseModel):
+    """Envoyé par le worker à l'API à la fin de la recherche des paroles."""
+
+    status: Literal["done", "not_found", "failed"]
+    lyrics: Lyrics | None = None
 
 
 class TempoUpdate(BaseModel):

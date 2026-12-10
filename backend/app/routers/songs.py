@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.bars import group_bars, regroup
 from app.constants import ALLOWED_EXTENSIONS, STEMS
 from app.db import SessionDep
-from app.jobs import enqueue_sections, enqueue_tempo
+from app.jobs import enqueue_lyrics, enqueue_sections, enqueue_tempo
 from app.models import Song, grid_is_manual
 from app.schemas import SongOut, SongUpdate
 from app.storage import stem_path, stems_dir, upload_path
@@ -94,6 +94,7 @@ async def upload_song(
         dest.unlink(missing_ok=True)
         raise
     await enqueue_tempo(song, request, session)
+    await enqueue_lyrics(song, request, session)
     return song
 
 
@@ -151,6 +152,8 @@ async def update_song(
         else:
             song.beats = update.beats
             song.downbeats = update.downbeats
+    if update.lyrics_offset is not None:
+        song.lyrics_offset = round(update.lyrics_offset, 3)
     if update.sections is not None:
         sections = sorted(update.sections, key=lambda section: section.start)
         song.sections = [section.model_dump() for section in sections]
@@ -198,6 +201,16 @@ async def detect_sections(song_id: uuid.UUID, request: Request, session: Session
         raise HTTPException(status.HTTP_409_CONFLICT, "Il faut d'abord la grille des temps")
     song.sections = []
     await enqueue_sections(song, request, session)
+    return song
+
+
+@router.post("/{song_id}/lyrics/fetch", response_model=SongOut)
+async def fetch_lyrics(song_id: uuid.UUID, request: Request, session: SessionDep) -> Song:
+    """Relance la recherche des paroles sur internet et leur calage sur le chant."""
+    song = await _get_song(song_id, session)
+    if song.lyrics_status == "queued":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Recherche déjà en cours")
+    await enqueue_lyrics(song, request, session)
     return song
 
 

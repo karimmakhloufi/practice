@@ -30,3 +30,17 @@ async def enqueue_sections(song: Song, request: Request, session: AsyncSession) 
         song.sections_status = "failed"
         await session.commit()
         raise
+
+
+async def enqueue_lyrics(song: Song, request: Request, session: AsyncSession) -> None:
+    """Met la recherche des paroles (sur internet) et leur calage sur le chant dans la file."""
+    song.lyrics_status = "queued"
+    await session.commit()
+    try:
+        await request.app.state.arq.enqueue_job(
+            "analyze_lyrics", str(song.id), song.title, song.artist, song.duration_s
+        )
+    except Exception:
+        song.lyrics_status = "failed"
+        await session.commit()
+        raise

@@ -23,6 +23,7 @@ from arq.connections import RedisSettings
 from app.config import settings
 from app.constants import DEMUCS_MODEL, STEMS
 from app.storage import stem_path, stems_dir, upload_path
+from worker.lyrics import find_lyrics
 from worker.sections import detect_sections
 from worker.tempo import detect_beats, mean_bpm
 
@@ -37,7 +38,7 @@ SIGKILL = 9
 
 
 async def report(song_id: str, status: str, *, kind: str = "status", **extra: Any) -> bool:
-    """Signale l'avancement à l'API. kind : "status" (séparation), "tempo" ou "sections".
+    """Signale l'avancement à l'API. kind : "status" (séparation), "tempo", "sections" ou "lyrics".
 
     Renvoie False si le morceau n'existe plus (supprimé pendant le traitement).
     """
@@ -189,8 +190,33 @@ async def analyze_sections(
         log.info("Sections du morceau %s : %s", song_id, names)
 
 
+async def analyze_lyrics(
+    ctx: dict[str, Any], song_id: str, title: str, artist: str | None, duration: float | None
+) -> None:
+    """Cherche les paroles sur LRCLIB et les cale sur le chant (piste vocale, si elle existe)."""
+    log.info("Recherche des paroles du morceau %s", song_id)
+    vocals = stem_path(song_id, "vocals")
+    try:
+        lyrics = await asyncio.to_thread(find_lyrics, title, artist, duration, vocals)
+    except Exception:
+        log.exception("Échec de la recherche des paroles du morceau %s", song_id)
+        await report(song_id, "failed", kind="lyrics")
+        return
+    if lyrics is None:
+        log.info("Paroles introuvables pour le morceau %s", song_id)
+        await report(song_id, "not_found", kind="lyrics")
+        return
+    if await report(song_id, "done", kind="lyrics", lyrics=lyrics):
+        log.info(
+            "Paroles du morceau %s : %d lignes (%s)",
+            song_id,
+            len(lyrics["lines"]),
+            lyrics["timing"],
+        )
+
+
 class WorkerSettings:
-    functions: ClassVar = [separate_song, analyze_tempo, analyze_sections]
+    functions: ClassVar = [separate_song, analyze_tempo, analyze_sections, analyze_lyrics]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     # Une seule séparation à la fois : Demucs consomme beaucoup de RAM et de CPU.
     max_jobs = 1

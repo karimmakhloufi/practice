@@ -56,6 +56,13 @@ class Song(Base):
     sections_detected: Mapped[list[dict] | None] = mapped_column(JSONB)
     sections_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
 
+    # Paroles trouvées sur internet (LRCLIB) et calées sur le chant : voir worker/lyrics.py pour
+    # leur forme. lyrics_status : none | queued | done | not_found | failed. lyrics_offset :
+    # décalage (s) réglé par l'utilisateur, ajouté aux temps des paroles.
+    lyrics: Mapped[dict | None] = mapped_column(JSONB)
+    lyrics_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
+    lyrics_offset: Mapped[float] = mapped_column(default=0.0, server_default="0")
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # owner_id arrivera en semaine 5, avec les comptes utilisateurs (nouvelle migration Alembic).

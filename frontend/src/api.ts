@@ -4,6 +4,23 @@ export type SongStatus = 'uploaded' | 'queued' | 'processing' | 'ready' | 'faile
 /** Passage nommé du morceau (intro, couplet 1…), de son début au début de la suivante. */
 export type Section = { name: string; start: number }
 
+/** Ligne de paroles : temps (s) de début et de fin du chant, null si inconnus. */
+export type LyricsLine = { start: number | null; end: number | null; text: string }
+
+/**
+ * Paroles trouvées sur LRCLIB. timing : synced (temps de ligne fiables), approximate (paroles
+ * brutes réparties sur le chant), none (pas de temps). aligned : calées sur la piste vocale.
+ */
+export type Lyrics = {
+  source: string
+  id: number
+  timing: 'synced' | 'approximate' | 'none'
+  aligned: boolean
+  lines: LyricsLine[]
+}
+
+export type LyricsStatus = 'none' | 'queued' | 'done' | 'not_found' | 'failed'
+
 export type TempoStatus = 'none' | 'queued' | 'done' | 'failed'
 
 export type Song = {
@@ -29,6 +46,10 @@ export type Song = {
   sections: Section[]
   /** Détection automatique des sections. */
   sections_status: TempoStatus
+  lyrics: Lyrics | null
+  lyrics_status: LyricsStatus
+  /** Décalage (s) ajouté aux temps des paroles, réglé par l'utilisateur. */
+  lyrics_offset: number
   created_at: string
 }
 
@@ -90,15 +111,21 @@ export const api = {
 
   analyzeSong: (id: string) => request<Song>(`/api/songs/${id}/analyze`, { method: 'POST' }),
 
+  /** Relance la recherche des paroles sur internet et leur calage sur le chant. */
+  fetchLyrics: (id: string) => request<Song>(`/api/songs/${id}/lyrics/fetch`, { method: 'POST' }),
+
   /** Relance la détection des sections : ses propositions remplaceront les sections actuelles. */
   detectSections: (id: string) => request<Song>(`/api/songs/${id}/sections/detect`, { method: 'POST' }),
 
   /**
    * Enregistre des réglages du morceau. grid : grille réglée à la main, ou null pour revenir à
    * la grille détectée. beatsPerBar : signature, appliquée après la grille (qui est regroupée).
-   * sections : liste complète, qui remplace l'ancienne.
+   * sections : liste complète, qui remplace l'ancienne. lyricsOffset : décalage des paroles.
    */
-  updateSong: (id: string, change: { grid?: BeatGrid | null; beatsPerBar?: number; sections?: Section[] }) => {
+  updateSong: (
+    id: string,
+    change: { grid?: BeatGrid | null; beatsPerBar?: number; sections?: Section[]; lyricsOffset?: number },
+  ) => {
     const body: Record<string, unknown> = {}
     if (change.grid !== undefined) {
       body.beats = change.grid?.beats ?? null
@@ -106,6 +133,7 @@ export const api = {
     }
     if (change.beatsPerBar !== undefined) body.beats_per_bar = change.beatsPerBar
     if (change.sections !== undefined) body.sections = change.sections
+    if (change.lyricsOffset !== undefined) body.lyrics_offset = change.lyricsOffset
     return request<Song>(`/api/songs/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
