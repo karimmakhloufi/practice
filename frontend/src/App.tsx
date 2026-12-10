@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Song, type SongStatus } from './api'
 import { formatTime } from './format'
 import { Player } from './Player'
+import { UploadModal, type UploadProgress } from './UploadModal'
 
 const STATUS_LABELS: Record<SongStatus, string> = {
   uploaded: 'Pistes non séparées',
@@ -16,7 +17,9 @@ const POLL_INTERVAL_MS = 3000
 export default function App() {
   const [songs, setSongs] = useState<Song[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const [upload, setUpload] = useState<UploadProgress | null>(null)
+  const uploadAbort = useRef<AbortController | null>(null)
+  const uploading = upload !== null
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
@@ -42,16 +45,22 @@ export default function App() {
   }, [busy, refresh])
 
   const onUpload = async (file: File) => {
-    setUploading(true)
+    const abort = new AbortController()
+    uploadAbort.current = abort
+    setUpload({ fileName: file.name, sent: 0, total: file.size })
     setError(null)
     try {
-      const song = await api.uploadSong(file)
+      const song = await api.uploadSong(file, {
+        signal: abort.signal,
+        onProgress: (sent, total) => setUpload({ fileName: file.name, sent, total }),
+      })
       await refresh()
       setSelectedId(song.id)
     } catch (e) {
-      setError((e as Error).message)
+      if ((e as Error).name !== 'AbortError') setError((e as Error).message)
     } finally {
-      setUploading(false)
+      uploadAbort.current = null
+      setUpload(null)
     }
   }
 
@@ -67,8 +76,20 @@ export default function App() {
 
   const selected = songs.find((s) => s.id === selectedId) ?? null
 
-  const onSongUpdate = (updated: Song) => {
+  const onSongUpdate = useCallback((updated: Song) => {
     setSongs((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+  }, [])
+
+  const onDelete = async (song: Song) => {
+    if (!window.confirm(`Supprimer « ${song.title} » et ses pistes ?`)) return
+    setError(null)
+    try {
+      await api.deleteSong(song.id)
+      if (selectedId === song.id) setSelectedId(null)
+      setSongs((prev) => prev.filter((s) => s.id !== song.id))
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }
 
   return (
@@ -94,7 +115,7 @@ export default function App() {
 
         <ul className="song-list">
           {songs.map((song) => (
-            <li key={song.id}>
+            <li key={song.id} className="song-item">
               <button
                 className={`song ${song.id === selectedId ? 'active' : ''}`}
                 onClick={() => setSelectedId(song.id)}
@@ -104,6 +125,14 @@ export default function App() {
                   {song.artist ?? 'Artiste inconnu'} · {formatTime(song.duration_s)}
                 </span>
                 <span className={`status status-${song.status}`}>{STATUS_LABELS[song.status]}</span>
+              </button>
+              <button
+                className="song-delete"
+                onClick={() => void onDelete(song)}
+                title="Supprimer le morceau"
+                aria-label={`Supprimer ${song.title}`}
+              >
+                ×
               </button>
             </li>
           ))}
@@ -135,6 +164,8 @@ export default function App() {
           <p className="muted empty">Importe un morceau ou choisis-en un dans la liste.</p>
         )}
       </main>
+
+      {upload && <UploadModal progress={upload} onCancel={() => uploadAbort.current?.abort()} />}
     </div>
   )
 }

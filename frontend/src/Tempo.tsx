@@ -46,13 +46,13 @@ export function Tempo({ bpm, detected, status, rate, onChange, onAnalyze, onTap 
             ×2
           </button>
         </>
-      ) : status === 'queued' ? (
-        <span className="muted">Détection en cours…</span>
-      ) : (
+      ) : status === 'failed' ? (
         <>
-          <span className="muted">{status === 'failed' ? 'Détection échouée' : 'Inconnu'}</span>
-          <button onClick={onAnalyze}>Détecter le tempo</button>
+          <span className="muted">Détection échouée</span>
+          <button onClick={onAnalyze}>Réessayer</button>
         </>
+      ) : (
+        <span className="muted">Détection en cours…</span>
       )}
 
       <button onClick={onTap} title="Tape en rythme (au moins 3 fois), ou touche T">

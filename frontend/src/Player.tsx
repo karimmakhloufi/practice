@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { api, type Song } from './api'
 import { MixerEngine, type CountIn, type StemSource } from './audio/MixerEngine'
@@ -7,12 +7,10 @@ import { Mixer } from './Mixer'
 import { useTapTempo, type BpmChange } from './bpm'
 import { Tempo } from './Tempo'
 import {
-  applyPreset,
   effectiveGain,
   initialStems,
   ORIGINAL_STEM,
   sortStems,
-  type Preset,
   type StemsState,
 } from './stems'
 
@@ -110,9 +108,15 @@ export function Player({ song, onSongUpdate }: Props) {
   }
   const tap = useTapTempo(changeBpm)
 
-  const analyze = () => {
+  const analyze = useCallback(() => {
     api.analyzeSong(song.id).then(onSongUpdate, () => {})
-  }
+  }, [song.id, onSongUpdate])
+
+  // Morceau jamais analysé (importé avant la détection automatique) : on lance l'analyse tout seul.
+  const neverAnalyzed = song.tempo_status === 'none'
+  useEffect(() => {
+    if (neverAnalyzed) analyze()
+  }, [neverAnalyzed, analyze])
 
   // Forme d'onde (affichage seulement), recréée à chaque changement de morceau.
   useEffect(() => {
@@ -218,8 +222,6 @@ export function Player({ song, onSongUpdate }: Props) {
   const changeStem = (name: string, change: Partial<StemsState[string]>) => {
     setStems((prev) => ({ ...prev, [name]: { ...prev[name], ...change } }))
   }
-
-  const preset = (value: Preset) => setStems(applyPreset(stemNames, value))
 
   // Raccourcis clavier, pensés pour être utilisés avec la guitare dans les mains.
   useEffect(() => {
@@ -358,8 +360,6 @@ export function Player({ song, onSongUpdate }: Props) {
         names={stemNames}
         stems={stems}
         onChange={changeStem}
-        onPreset={preset}
-        separated={separated}
       />
     </>
   )

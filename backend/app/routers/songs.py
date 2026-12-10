@@ -1,4 +1,5 @@
 import hashlib
+import shutil
 import uuid
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from app.constants import ALLOWED_EXTENSIONS, STEMS
 from app.db import SessionDep
 from app.models import Song
 from app.schemas import SongOut, SongUpdate
-from app.storage import stem_path, upload_path
+from app.storage import stem_path, stems_dir, upload_path
 
 router = APIRouter(prefix="/api/songs", tags=["songs"])
 
@@ -80,23 +81,28 @@ async def upload_song(
             out.write(chunk)
     sha256 = digest.hexdigest()
 
-    # Même fichier déjà importé : on renvoie le morceau existant.
-    existing = await session.scalar(select(Song).where(Song.sha256 == sha256))
-    if existing is not None:
-        dest.unlink(missing_ok=True)
-        response.status_code = status.HTTP_200_OK
-        return existing
+    try:
+        # Même fichier déjà importé : on renvoie le morceau existant.
+        existing = await session.scalar(select(Song).where(Song.sha256 == sha256))
+        if existing is not None:
+            dest.unlink(missing_ok=True)
+            response.status_code = status.HTTP_200_OK
+            return existing
 
-    title, artist, duration = _read_tags(dest)
-    song = Song(
-        title=title or Path(original_name).stem,
-        artist=artist,
-        duration_s=duration,
-        sha256=sha256,
-        filename=stored_name,
-    )
-    session.add(song)
-    await session.commit()
+        title, artist, duration = _read_tags(dest)
+        song = Song(
+            title=title or Path(original_name).stem,
+            artist=artist,
+            duration_s=duration,
+            sha256=sha256,
+            filename=stored_name,
+        )
+        session.add(song)
+        await session.commit()
+    except Exception:
+        # Échec avant l'enregistrement en base : on ne laisse pas de fichier orphelin.
+        dest.unlink(missing_ok=True)
+        raise
     await _enqueue_tempo(song, request, session)
     return song
 
@@ -119,6 +125,21 @@ async def update_song(song_id: uuid.UUID, update: SongUpdate, session: SessionDe
         song.bpm = update.bpm if update.bpm is not None else song.bpm_detected
     await session.commit()
     return song
+
+
+@router.delete("/{song_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_song(song_id: uuid.UUID, session: SessionDep) -> None:
+    """Supprime le morceau, son fichier importé et ses pistes séparées.
+
+    Une tâche du worker encore en cours sur ce morceau échouera proprement :
+    l'API lui répond 404 et le worker nettoie les pistes qu'il aurait produites.
+    """
+    song = await _get_song(song_id, session)
+    filename = song.filename
+    await session.delete(song)
+    await session.commit()
+    upload_path(filename).unlink(missing_ok=True)
+    shutil.rmtree(stems_dir(str(song_id)), ignore_errors=True)
 
 
 @router.post("/{song_id}/analyze", response_model=SongOut)

@@ -1,26 +1,15 @@
-import { effectiveGain, stemLabel, type Preset, type StemsState } from './stems'
+import { effectiveGain, stemLabel, type StemsState } from './stems'
 
 type Props = {
   names: string[]
   stems: StemsState
   onChange: (name: string, change: Partial<StemsState[string]>) => void
-  onPreset: (preset: Preset) => void
-  separated: boolean
 }
 
-export function Mixer({ names, stems, onChange, onPreset, separated }: Props) {
+export function Mixer({ names, stems, onChange }: Props) {
   return (
     <section className="mixer">
-      <header className="mixer-header">
-        <h3>Pistes</h3>
-        {separated && (
-          <div className="presets">
-            <button onClick={() => onPreset('backing')}>Backing track</button>
-            <button onClick={() => onPreset('guitar-only')}>Guitare seule</button>
-            <button onClick={() => onPreset('all')}>Tout</button>
-          </div>
-        )}
-      </header>
+      <h3>Pistes</h3>
 
       <ul className="stem-list">
         {names.map((name, i) => {

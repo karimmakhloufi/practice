@@ -26,15 +26,22 @@ from worker.tempo import detect_tempo
 log = logging.getLogger("worker")
 
 
-async def report(song_id: str, status: str, *, kind: str = "status", **extra: Any) -> None:
-    """Signale l'avancement à l'API. kind : "status" (séparation) ou "tempo"."""
+async def report(song_id: str, status: str, *, kind: str = "status", **extra: Any) -> bool:
+    """Signale l'avancement à l'API. kind : "status" (séparation) ou "tempo".
+
+    Renvoie False si le morceau n'existe plus (supprimé pendant le traitement).
+    """
     async with httpx.AsyncClient(base_url=settings.api_url, timeout=30) as client:
         response = await client.post(
             f"/internal/songs/{song_id}/{kind}",
             json={"status": status, **extra},
             headers={"X-Worker-Token": settings.worker_token},
         )
+        if response.status_code == httpx.codes.NOT_FOUND:
+            log.info("Morceau %s supprimé entre-temps", song_id)
+            return False
         response.raise_for_status()
+        return True
 
 
 def run_demucs(song_id: str, filename: str) -> list[str]:
@@ -70,14 +77,18 @@ def run_demucs(song_id: str, filename: str) -> list[str]:
 
 async def separate_song(ctx: dict[str, Any], song_id: str, filename: str) -> None:
     log.info("Séparation du morceau %s", song_id)
-    await report(song_id, "processing")
+    if not await report(song_id, "processing"):
+        return
     try:
         stems = await asyncio.to_thread(run_demucs, song_id, filename)
     except Exception as exc:
         log.exception("Échec de la séparation du morceau %s", song_id)
         await report(song_id, "failed", error=str(exc)[:2000])
         return
-    await report(song_id, "ready", stems=stems)
+    if not await report(song_id, "ready", stems=stems):
+        # Morceau supprimé pendant la séparation : on ne laisse pas de pistes orphelines.
+        shutil.rmtree(stems_dir(song_id), ignore_errors=True)
+        return
     log.info("Morceau %s prêt", song_id)
 
 
@@ -89,7 +100,8 @@ async def analyze_tempo(ctx: dict[str, Any], song_id: str, filename: str) -> Non
         log.exception("Échec de l'analyse du tempo du morceau %s", song_id)
         await report(song_id, "failed", kind="tempo")
         return
-    await report(song_id, "done", kind="tempo", bpm=bpm, beat_offset=beat_offset)
+    if not await report(song_id, "done", kind="tempo", bpm=bpm, beat_offset=beat_offset):
+        return
     log.info("Tempo du morceau %s : %s BPM", song_id, bpm)
 
 

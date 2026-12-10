@@ -6,12 +6,12 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 
 | Priorité | Fonctionnalité | Ce que ça apporte |
 |---|---|---|
-| **MVP** | Import d'un morceau (MP3, FLAC, WAV) | Travailler sur ses propres fichiers |
+| **MVP** | Import d'un morceau (MP3, FLAC, WAV), et suppression | Travailler sur ses propres fichiers |
 | **MVP** | Séparation des pistes pour retirer la guitare | Le backing track est créé à partir du morceau original |
 | **MVP** | Lecteur d'entraînement : ralenti sans changer la hauteur, transposition | Travailler un passage difficile à son rythme |
 | **MVP** | Paroles synchronisées qui défilent | Chanter et jouer en même temps |
 | **MVP** | Comptes utilisateurs sur invitation, chacun avec sa bibliothèque | Réserver l'accès au petit cercle |
-| ✅ | Tempo détecté (librosa, affiné sur les attaques) et réglable (±1, ×2, ÷2, tap tempo), décompte de 4 ou 8 temps avant la lecture | Partir en rythme |
+| ✅ | Tempo détecté automatiquement (librosa, affiné sur les attaques), y compris pour les morceaux importés avant, et réglable (±1, ×2, ÷2, tap tempo), décompte de 4 ou 8 temps avant la lecture | Partir en rythme |
 | V2 | Détection des accords, métronome pendant la lecture | Voir les accords au bon moment |
 | V2 | Bibliothèque de morceaux, sections nommées (couplet, refrain, solo), notes | Organiser son travail |
 | V3 | Suivi de progression (tempo atteint par section, temps de pratique) | Rester motivé |
@@ -57,7 +57,7 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 ## 4. Étapes de développement
 
 1. **Semaine 1, lecteur de base** : import d'un fichier, forme d'onde, lecture et pause, vitesse de 50 à 100 %.
-2. ✅ **Semaine 2, séparation** (fait : mixer 6 pistes avec activation, solo, volume, préréglages, raccourcis 1 à 6, et transposition ; moteur Signalsmith Stretch à 12 canaux pour garder les pistes synchronisées) : endpoint `/songs/{id}/separate` qui met une tâche Demucs dans la file, worker séparé, puis un mixer avec un volume et un bouton muet par piste.
+2. ✅ **Semaine 2, séparation** (fait : mixer 6 pistes avec activation, solo, volume, toutes les pistes actives au départ, raccourcis 1 à 6, et transposition ; moteur Signalsmith Stretch à 12 canaux pour garder les pistes synchronisées) : endpoint `/songs/{id}/separate` qui met une tâche Demucs dans la file, worker séparé, puis un mixer avec un volume et un bouton muet par piste.
 3. **Semaine 3, paroles** : recherche sur LRCLIB par artiste et titre (lus dans les tags ID3), affichage qui défile, et décalage ajustable à ±0,5 s si ce n'est pas synchro.
 4. **Semaine 4, finitions du MVP** : bibliothèque, sections nommées, raccourcis clavier (espace, `+` et `-` pour la vitesse, `1` à `6` pour les pistes). Les raccourcis comptent beaucoup quand on a la guitare dans les mains.
 5. **Semaine 5, comptes et mise en ligne** : comptes utilisateurs (voir section 7), puis déploiement sur le VPS.

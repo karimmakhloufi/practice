@@ -104,6 +104,71 @@ kbd {
 
 /* Bibliothèque */
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.6);
+}
+
+.modal {
+  width: min(26rem, calc(100vw - 2rem));
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.modal h3,
+.modal p {
+  margin: 0;
+}
+
+.modal-file {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+/* Envoi terminé, le serveur travaille : barre qui défile. */
+.progress.indeterminate .progress-bar {
+  width: 35%;
+  animation: progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+
 .upload {
   display: block;
   text-align: center;
@@ -140,6 +205,31 @@ kbd {
   gap: 0.15rem;
   background: transparent;
   border-color: transparent;
+}
+
+.song-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.song-delete {
+  flex: none;
+  padding: 0.2rem 0.55rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.song-item:hover .song-delete,
+.song-delete:focus-visible {
+  opacity: 1;
+}
+
+.song-delete:hover {
+  color: var(--danger);
+  border-color: var(--border);
 }
 
 .song.active {
@@ -261,19 +351,6 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-}
-
-.mixer-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.presets {
-  display: flex;
-  gap: 0.5rem;
 }
 
 .stem-list {

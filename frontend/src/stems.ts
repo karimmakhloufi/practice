@@ -34,21 +34,10 @@ export function sortStems(names: string[]): string[] {
   return [...names].sort((a, b) => rank(a) - rank(b))
 }
 
-export type Preset = 'backing' | 'all' | 'guitar-only'
-
-/** État initial : le backing track, c'est-à-dire tout sauf la guitare. */
+/** État initial : toutes les pistes actives, à 100 %. */
 export function initialStems(names: string[]): StemsState {
-  return applyPreset(names, 'backing')
-}
-
-export function applyPreset(names: string[], preset: Preset): StemsState {
   const state: StemsState = {}
-  for (const name of names) {
-    let enabled = true
-    if (preset === 'backing') enabled = name !== 'guitar'
-    if (preset === 'guitar-only') enabled = name === 'guitar' || name === ORIGINAL_STEM
-    state[name] = { enabled, solo: false, volume: 1 }
-  }
+  for (const name of names) state[name] = { enabled: true, solo: false, volume: 1 }
   return state
 }
 

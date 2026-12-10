@@ -37,13 +37,41 @@ export const api = {
 
   getSong: (id: string) => request<Song>(`/api/songs/${id}`),
 
-  uploadSong: (file: File) => {
-    const form = new FormData()
-    form.append('file', file)
-    return request<Song>('/api/songs', { method: 'POST', body: form })
+  /** Envoi par XMLHttpRequest : fetch ne donne pas l'avancement de l'envoi. */
+  uploadSong: (
+    file: File,
+    { onProgress, signal }: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal } = {},
+  ) =>
+    new Promise<Song>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/songs')
+      xhr.responseType = 'json'
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(event.loaded, event.total)
+      }
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(xhr.response as Song)
+          return
+        }
+        const detail = (xhr.response as { detail?: unknown } | null)?.detail
+        reject(new Error(typeof detail === 'string' ? detail : `Erreur ${xhr.status}`))
+      }
+      xhr.onerror = () => reject(new Error("Échec de l'envoi : serveur injoignable"))
+      xhr.onabort = () => reject(new DOMException('Import annulé', 'AbortError'))
+      signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+
+      const form = new FormData()
+      form.append('file', file)
+      xhr.send(form)
+    }),
+
+  deleteSong: async (id: string) => {
+    const response = await fetch(`/api/songs/${id}`, { method: 'DELETE' })
+    if (!response.ok) throw new Error(`Suppression impossible (erreur ${response.status})`)
   },
 
-  separateSong: (id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
+  separateSong:(id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
 
   analyzeSong: (id: string) => request<Song>(`/api/songs/${id}/analyze`, { method: 'POST' }),
 
