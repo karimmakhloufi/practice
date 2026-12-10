@@ -12,6 +12,14 @@ const STATUS_LABELS: Record<SongStatus, string> = {
   failed: 'Échec de la séparation',
 }
 
+/** Libellé du statut, avec l'avancement pendant la séparation. */
+function statusLabel(song: Song): string {
+  if (song.status === 'processing' && song.progress !== null) {
+    return `Séparation en cours… ${song.progress} %`
+  }
+  return STATUS_LABELS[song.status]
+}
+
 const POLL_INTERVAL_MS = 3000
 
 export default function App() {
@@ -118,7 +126,7 @@ export default function App() {
                 <span className="muted">
                   {song.artist ?? 'Artiste inconnu'} · {formatTime(song.duration_s)}
                 </span>
-                <span className={`status status-${song.status}`}>{STATUS_LABELS[song.status]}</span>
+                <span className={`status status-${song.status}`}>{statusLabel(song)}</span>
               </button>
               <button
                 className="song-delete"
@@ -142,7 +150,21 @@ export default function App() {
             {selected.status !== 'ready' && (
               <section className="stems">
                 <h3>Séparation des pistes</h3>
-                <p className="muted">{STATUS_LABELS[selected.status]}</p>
+                <p className="muted">{statusLabel(selected)}</p>
+                {selected.status === 'processing' && (
+                  <div
+                    className={`progress ${selected.progress === null ? 'indeterminate' : ''}`}
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={selected.progress ?? undefined}
+                  >
+                    <div
+                      className="progress-bar"
+                      style={selected.progress === null ? undefined : { width: `${selected.progress}%` }}
+                    />
+                  </div>
+                )}
                 {selected.status === 'failed' && selected.error && (
                   <pre className="error">{selected.error}</pre>
                 )}

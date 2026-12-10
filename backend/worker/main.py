@@ -8,10 +8,12 @@ Il lit ses tâches dans Redis, travaille sur les fichiers, et signale l'avanceme
 
 import asyncio
 import logging
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections import deque
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -23,6 +25,13 @@ from app.constants import DEMUCS_MODEL, STEMS
 from app.storage import stems_dir, upload_path
 
 log = logging.getLogger("worker")
+
+# Barre de progression de Demucs (tqdm) : «  45%|█████     | 134.5/298.3 [00:40<00:49, …] ».
+PROGRESS_RE = re.compile(r"\s*(\d{1,3})%\|")
+# Lignes de Demucs gardées pour le message d'erreur.
+ERROR_LINES = 30
+# Signal envoyé par le noyau Linux quand il manque de mémoire (signal.SIGKILL n'existe pas sous Windows).
+SIGKILL = 9
 
 
 async def report(song_id: str, status: str, **extra: Any) -> bool:
@@ -43,8 +52,39 @@ async def report(song_id: str, status: str, **extra: Any) -> bool:
         return True
 
 
+def report_progress(song_id: str, percent: int) -> None:
+    """Envoie l'avancement à l'API (appelé depuis le thread de Demucs, d'où le client synchrone).
+
+    Un échec n'interrompt pas la séparation : seul l'affichage de l'avancement en pâtit.
+    """
+    try:
+        httpx.post(
+            f"{settings.api_url}/internal/songs/{song_id}/status",
+            json={"status": "processing", "progress": percent},
+            headers={"X-Worker-Token": settings.worker_token},
+            timeout=10,
+        ).raise_for_status()
+    except httpx.HTTPError as exc:
+        log.warning("Avancement du morceau %s non transmis : %s", song_id, exc)
+
+
+def demucs_error(returncode: int, output: str) -> str:
+    """Message d'erreur lisible : code de sortie et dernières lignes utiles de Demucs."""
+    if returncode == -SIGKILL:
+        reason = "processus tué par le système (mémoire insuffisante ?)"
+    elif returncode < 0:
+        reason = f"processus arrêté par le signal {-returncode}"
+    else:
+        reason = f"code de sortie {returncode}"
+    return f"Demucs a échoué ({reason}) : {output[-2000:]}".rstrip(" :")
+
+
 def run_demucs(song_id: str, filename: str) -> list[str]:
-    """Sépare le morceau en 6 pistes MP3 et les range dans storage/stems/<song_id>/."""
+    """Sépare le morceau en 6 pistes MP3 et les range dans storage/stems/<song_id>/.
+
+    La sortie de Demucs est lue au fil de l'eau : sa barre de progression donne l'avancement,
+    les autres lignes servent au message d'erreur.
+    """
     source = upload_path(filename)
     with tempfile.TemporaryDirectory() as tmp:
         command = [
@@ -62,9 +102,31 @@ def run_demucs(song_id: str, filename: str) -> list[str]:
             tmp,
             str(source),
         ]
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
-        if result.returncode != 0:
-            raise RuntimeError(f"Demucs a échoué : {result.stderr[-2000:]}")
+        # Mode texte : les \r de la barre de progression deviennent des fins de ligne.
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        messages: deque[str] = deque(maxlen=ERROR_LINES)
+        last_percent = -1
+        assert process.stdout is not None
+        for line in process.stdout:
+            match = PROGRESS_RE.match(line)
+            if match is None:
+                if line.strip():
+                    messages.append(line.rstrip())
+                continue
+            percent = int(match.group(1))
+            if percent != last_percent:
+                last_percent = percent
+                report_progress(song_id, percent)
+        returncode = process.wait()
+        if returncode != 0:
+            raise RuntimeError(demucs_error(returncode, "\n".join(messages)))
 
         produced = Path(tmp) / DEMUCS_MODEL / source.stem
         dest = stems_dir(song_id)

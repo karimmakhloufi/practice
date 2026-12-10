@@ -325,6 +325,10 @@ kbd {
   margin: 0;
 }
 
+.stems .progress {
+  align-self: stretch;
+}
+
 .transpose {
   display: flex;
   align-items: center;

@@ -8,6 +8,8 @@ export type Song = {
   status: SongStatus
   stems: string[]
   error: string | null
+  /** Avancement de la séparation en cours (0 à 100), null hors séparation. */
+  progress: number | null
   created_at: string
 }
 

@@ -31,6 +31,8 @@ class Song(Base):
     status: Mapped[str] = mapped_column(String(20), default="uploaded")
     stems: Mapped[list[str]] = mapped_column(JSONB, default=list)
     error: Mapped[str | None] = mapped_column(Text)
+    # Avancement de la séparation en cours (0 à 100), null hors séparation.
+    progress: Mapped[int | None]
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -34,6 +34,7 @@ async def update_song_status(song_id: uuid.UUID, update: StatusUpdate, session: 
 
     song.status = update.status
     song.error = update.error
+    song.progress = update.progress if update.status == "processing" else None
     if update.status == "ready":
         song.stems = update.stems
     await session.commit()

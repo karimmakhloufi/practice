@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 SongStatus = Literal["uploaded", "queued", "processing", "ready", "failed"]
 
@@ -17,6 +17,7 @@ class SongOut(BaseModel):
     status: SongStatus
     stems: list[str]
     error: str | None
+    progress: int | None
     created_at: datetime
 
 
@@ -26,3 +27,5 @@ class StatusUpdate(BaseModel):
     status: Literal["processing", "ready", "failed"]
     stems: list[str] = []
     error: str | None = None
+    # Avancement en %, envoyé pendant le traitement (status "processing").
+    progress: int | None = Field(default=None, ge=0, le=100)
