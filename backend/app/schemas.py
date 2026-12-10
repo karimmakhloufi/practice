@@ -1,10 +1,21 @@
 import uuid
 from datetime import datetime
+from itertools import pairwise
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.bars import MAX_BEATS_PER_BAR, MIN_BEATS_PER_BAR
 
 SongStatus = Literal["uploaded", "queued", "processing", "ready", "failed"]
+TempoStatus = Literal["none", "queued", "done", "failed"]
+
+# Garde-fou sur une grille envoyée par le navigateur.
+MAX_BEATS = 20_000
+
+
+def _increasing(values: list[float] | list[int]) -> bool:
+    return all(later > earlier for earlier, later in pairwise(values))
 
 
 class SongOut(BaseModel):
@@ -18,7 +29,39 @@ class SongOut(BaseModel):
     stems: list[str]
     error: str | None
     progress: int | None
+    tempo_status: TempoStatus
+    beats: list[float] | None
+    beats_detected: list[float] | None
+    downbeats: list[int] | None
+    downbeats_detected: list[int] | None
+    beats_per_bar: int
     created_at: datetime
+
+
+class SongUpdate(BaseModel):
+    """Réglages de l'utilisateur, chacun facultatif.
+
+    beats (avec downbeats) : grille réglée à la main ; à null, retour à la grille détectée.
+    beats_per_bar : signature (temps par mesure), appliquée après la grille éventuelle.
+    """
+
+    beats: list[float] | None = Field(default=None, min_length=2, max_length=MAX_BEATS)
+    downbeats: list[int] | None = Field(default=None, max_length=MAX_BEATS)
+    beats_per_bar: int | None = Field(default=None, ge=MIN_BEATS_PER_BAR, le=MAX_BEATS_PER_BAR)
+
+    @model_validator(mode="after")
+    def _check(self) -> "SongUpdate":
+        if self.beats is None:
+            return self
+        if not _increasing(self.beats):
+            raise ValueError("Les temps doivent être en ordre croissant")
+        if self.downbeats is None:
+            raise ValueError("Il faut aussi les temps forts (downbeats)")
+        if not _increasing(self.downbeats) or any(
+            not 0 <= i < len(self.beats) for i in self.downbeats
+        ):
+            raise ValueError("Les temps forts doivent être des index de temps, croissants")
+        return self
 
 
 class StatusUpdate(BaseModel):
@@ -29,3 +72,12 @@ class StatusUpdate(BaseModel):
     error: str | None = None
     # Avancement en %, envoyé pendant le traitement (status "processing").
     progress: int | None = Field(default=None, ge=0, le=100)
+
+
+class TempoUpdate(BaseModel):
+    """Envoyé par le worker à l'API à la fin de l'analyse du tempo."""
+
+    status: Literal["done", "failed"]
+    beats: list[float] | None = None
+    # Index dans beats des temps forts trouvés, que l'API regroupe en mesures (app.bars).
+    downbeat_hints: list[int] | None = None

@@ -34,6 +34,29 @@ class Song(Base):
     # Avancement de la séparation en cours (0 à 100), null hors séparation.
     progress: Mapped[int | None]
 
+    # Grille des temps. tempo_status : none | queued | done | failed.
+    # beats : position (s) de chaque temps, croissante. Le tempo peut varier au fil du morceau.
+    # downbeats : index dans beats des temps forts (débuts de mesure), croissants. Ils tombent
+    # tous les beats_per_bar temps, par sections : leur position peut changer en cours de morceau.
+    # beats et downbeats sont réglables (grille calée à la main, tempo fixe…), les versions
+    # *_detected sont celles de l'analyse.
+    # downbeat_hints : index dans beats_detected des temps forts trouvés par l'analyse, regroupés
+    # en mesures (downbeats_detected) selon beats_per_bar, la signature (4 pour 4/4, réglable).
+    tempo_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
+    beats: Mapped[list[float] | None] = mapped_column(JSONB)
+    beats_detected: Mapped[list[float] | None] = mapped_column(JSONB)
+    downbeats: Mapped[list[int] | None] = mapped_column(JSONB)
+    downbeats_detected: Mapped[list[int] | None] = mapped_column(JSONB)
+    downbeat_hints: Mapped[list[int] | None] = mapped_column(JSONB)
+    beats_per_bar: Mapped[int] = mapped_column(default=4, server_default="4")
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # owner_id arrivera en semaine 5, avec les comptes utilisateurs (nouvelle migration Alembic).
+
+
+def grid_is_manual(song: Song) -> bool:
+    """La grille a été réglée à la main (elle diffère de la grille détectée)."""
+    return song.beats is not None and (
+        song.beats != song.beats_detected or song.downbeats != song.downbeats_detected
+    )

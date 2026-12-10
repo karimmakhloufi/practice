@@ -16,7 +16,7 @@ function formatSize(bytes: number): string {
 /** Modale affichée pendant l'import d'un morceau. */
 export function UploadModal({ progress, onCancel }: Props) {
   const { fileName, sent, total } = progress
-  // Fichier entièrement envoyé : le serveur calcule l'empreinte et lit les tags.
+  // Fichier entièrement envoyé : le serveur calcule l'empreinte, lit les tags et lance l'analyse.
   const saving = total > 0 && sent >= total
   const percent = total > 0 ? Math.round((sent / total) * 100) : 0
 

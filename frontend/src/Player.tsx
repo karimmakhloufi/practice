@@ -1,9 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { api, type Song } from './api'
-import { MixerEngine, type StemSource } from './audio/MixerEngine'
+import {
+  doubleGrid,
+  downbeatAt,
+  fixedGrid,
+  halveGrid,
+  sameGrid,
+  shiftGrid,
+  type BeatGrid,
+} from './beats'
+import { MixerEngine, type CountIn, type StemSource } from './audio/MixerEngine'
 import { formatTime } from './format'
-import { Mixer } from './Mixer'
+import { Mixer, type MetronomeSettings } from './Mixer'
+import { useTapTempo } from './bpm'
+import { Tempo } from './Tempo'
+import { BeatGridControls, BeatGridOverlay, FINE_NUDGE_S, NUDGE_S, ZOOM_LEVELS } from './BeatGrid'
 import {
   effectiveGain,
   initialStems,
@@ -16,9 +28,56 @@ const MIN_RATE = 0.5
 const MAX_RATE = 1
 const RATE_STEP = 0.05
 const MAX_SEMITONES = 6
+const GRID_SAVE_DELAY_MS = 600
+
+/** Décompte d'une ou deux mesures, à la signature du morceau. */
+type CountInSettings = { enabled: boolean; bars: number }
+const COUNT_IN_KEY = 'practice.countIn'
+const COUNT_IN_CHOICES = [1, 2]
+
+const METRONOME_KEY = 'practice.metronome'
+
+function loadMetronomeSettings(): MetronomeSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(METRONOME_KEY) ?? 'null')
+    if (typeof saved?.enabled === 'boolean' && typeof saved?.volume === 'number') {
+      return { enabled: saved.enabled, volume: saved.volume, withDrums: saved.withDrums === true }
+    }
+  } catch {
+    // Valeur illisible : réglages par défaut.
+  }
+  return { enabled: false, volume: 1, withDrums: false }
+}
+
+function loadCountInSettings(): CountInSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COUNT_IN_KEY) ?? 'null')
+    if (typeof saved?.enabled !== 'boolean') throw new Error()
+    if (COUNT_IN_CHOICES.includes(saved.bars)) return { enabled: saved.enabled, bars: saved.bars }
+    // Ancien réglage en temps (4 ou 8, en 4/4).
+    if (saved.beats === 4 || saved.beats === 8) return { enabled: saved.enabled, bars: saved.beats / 4 }
+  } catch {
+    // Valeur illisible : réglages par défaut.
+  }
+  return { enabled: false, bars: 1 }
+}
+
+function songGrid(beats: number[] | null, downbeats: number[] | null, beatsPerBar: number): BeatGrid | null {
+  return beats && downbeats ? { beats, downbeats, beatsPerBar } : null
+}
+
+/**
+ * Clé texte d'une grille venant du serveur : la liste des morceaux est rafraîchie régulièrement,
+ * avec de nouveaux tableaux à chaque fois. La grille n'est relue que si son contenu change.
+ */
+const gridKey = (beats: number[] | null, downbeats: number[] | null, beatsPerBar: number) =>
+  JSON.stringify([beats, downbeats, beatsPerBar])
+const parseGridKey = (key: string) => songGrid(...(JSON.parse(key) as [number[] | null, number[] | null, number]))
 
 type Props = {
   song: Song
+  /** Appelé quand le morceau est modifié sur le serveur (tempo réglé, analyse relancée…). */
+  onSongUpdate: (song: Song) => void
 }
 
 type LoadState =
@@ -32,7 +91,7 @@ type LoadState =
  * La lecture passe par MixerEngine (toutes les pistes synchronisées). wavesurfer.js ne sert
  * qu'à afficher la forme d'onde du morceau original et à se déplacer dans le morceau.
  */
-export function Player({ song }: Props) {
+export function Player({ song, onSongUpdate }: Props) {
   const separated = song.status === 'ready' && song.stems.length > 0
   // Clé texte : la liste des morceaux est rafraîchie régulièrement (nouveaux tableaux à chaque
   // fois), il ne faut recharger les pistes que si leur liste change vraiment.
@@ -50,6 +109,104 @@ export function Player({ song }: Props) {
   const [rate, setRate] = useState(1)
   const [semitones, setSemitones] = useState(0)
   const [stems, setStems] = useState<StemsState>(() => initialStems(stemNames))
+  const [countIn, setCountIn] = useState<CountInSettings>(loadCountInSettings)
+  const [countBeat, setCountBeat] = useState<number | null>(null)
+  const [metronome, setMetronome] = useState<MetronomeSettings>(loadMetronomeSettings)
+  // Grille des temps. gridRef suit l'état sans attendre le rendu : des réglages rapprochés
+  // (touche maintenue) s'appliquent chacun à la grille laissée par le précédent.
+  const [grid, setGridState] = useState<BeatGrid | null>(() =>
+    songGrid(song.beats, song.downbeats, song.beats_per_bar),
+  )
+  const gridRef = useRef(grid)
+  const saveGridTimer = useRef<number | undefined>(undefined)
+  // Grille en attente d'enregistrement (null : retour à la grille détectée).
+  const pendingGrid = useRef<BeatGrid | null>(null)
+  const setGrid = (next: BeatGrid | null) => {
+    gridRef.current = next
+    setGridState(next)
+  }
+  const detectedKey = gridKey(song.beats_detected, song.downbeats_detected, song.beats_per_bar)
+  const detectedGrid = useMemo(() => parseGridKey(detectedKey), [detectedKey])
+
+  // Forme d'onde : élément qui la porte (pour la grille), durée, échelle et niveau de zoom.
+  const [waveWrapper, setWaveWrapper] = useState<HTMLElement | null>(null)
+  const [waveDuration, setWaveDuration] = useState(0)
+  const [pxPerSec, setPxPerSec] = useState(0)
+  const [zoom, setZoom] = useState(0)
+
+  // Grille venant du serveur (changement de morceau, fin de la détection), sauf réglage en
+  // attente d'enregistrement : la réponse d'un enregistrement précédent la ramènerait en arrière.
+  const serverKey = gridKey(song.beats, song.downbeats, song.beats_per_bar)
+  useEffect(() => {
+    if (saveGridTimer.current === undefined) setGrid(parseGridKey(serverKey))
+  }, [song.id, serverKey])
+
+  useEffect(() => {
+    localStorage.setItem(COUNT_IN_KEY, JSON.stringify(countIn))
+  }, [countIn])
+
+  useEffect(() => {
+    localStorage.setItem(METRONOME_KEY, JSON.stringify(metronome))
+  }, [metronome])
+
+  /**
+   * Règle la grille : fonction de la grille courante, ou null pour revenir à la grille détectée.
+   * L'enregistrement attend la fin des réglages successifs.
+   */
+  const changeGrid = (change: ((current: BeatGrid) => BeatGrid) | null) => {
+    const current = gridRef.current
+    if (change !== null && current === null) return
+    const next = change === null ? detectedGrid : change(current!)
+    // Revenir à la grille détectée s'enregistre comme tel : une nouvelle analyse la remplacera.
+    const saved = change === null || sameGrid(next, detectedGrid) ? null : next
+    setGrid(next)
+    pendingGrid.current = saved
+    window.clearTimeout(saveGridTimer.current)
+    const songId = song.id
+    saveGridTimer.current = window.setTimeout(() => {
+      saveGridTimer.current = undefined
+      api.updateSong(songId, { grid: saved }).then(onSongUpdate, () => {
+        // Échec de l'enregistrement : la grille reste utilisable localement.
+      })
+    }, GRID_SAVE_DELAY_MS)
+  }
+
+  /**
+   * Change la signature. Le serveur regroupe les temps en mesures (d'après les temps forts
+   * détectés, ou les débuts de section d'une grille réglée à la main) : la grille revient avec
+   * sa réponse. Un réglage de grille en attente part avec, pour être regroupé lui aussi.
+   */
+  const changeBeatsPerBar = (beatsPerBar: number) => {
+    const pending = saveGridTimer.current !== undefined
+    window.clearTimeout(saveGridTimer.current)
+    saveGridTimer.current = undefined
+    const change = pending ? { grid: pendingGrid.current, beatsPerBar } : { beatsPerBar }
+    api.updateSong(song.id, change).then(onSongUpdate, () => {})
+  }
+
+  const setFixedTempo = (bpm: number) => {
+    const duration = engineRef.current?.duration ?? song.duration_s ?? gridRef.current?.beats.at(-1) ?? 0
+    if (duration > 0) changeGrid((current) => fixedGrid(current, bpm, duration, current.beatsPerBar))
+  }
+  const tap = useTapTempo(setFixedTempo)
+
+  const nudgeGrid = (seconds: number) => changeGrid((current) => shiftGrid(current, seconds))
+
+  const downbeatHere = () => changeGrid((current) => downbeatAt(current, currentTime))
+
+  const changeZoom = (level: number) => {
+    setZoom(Math.min(ZOOM_LEVELS.length - 1, Math.max(0, level)))
+  }
+
+  const analyze = useCallback(() => {
+    api.analyzeSong(song.id).then(onSongUpdate, () => {})
+  }, [song.id, onSongUpdate])
+
+  // Morceau jamais analysé (importé avant la détection automatique) : on lance l'analyse tout seul.
+  const neverAnalyzed = song.tempo_status === 'none'
+  useEffect(() => {
+    if (neverAnalyzed) analyze()
+  }, [neverAnalyzed, analyze])
 
   // Forme d'onde (affichage seulement), recréée à chaque changement de morceau.
   useEffect(() => {
@@ -68,13 +225,27 @@ export function Player({ song }: Props) {
     })
     // Clic sur la forme d'onde : on déplace la lecture du mixer.
     ws.on('interaction', (time) => engineRef.current?.seek(time))
+    ws.on('decode', (duration) => setWaveDuration(duration))
+    // Échelle réelle de l'affichage (zoom, largeur de la fenêtre) : sert à alléger la grille.
+    ws.on('redrawcomplete', () => {
+      const duration = ws.getDuration()
+      if (duration > 0) setPxPerSec(ws.getWrapper().clientWidth / duration)
+    })
 
     wavesurferRef.current = ws
+    setWaveWrapper(ws.getWrapper())
+    setWaveDuration(0)
     return () => {
       wavesurferRef.current = null
+      setWaveWrapper(null)
       ws.destroy()
     }
   }, [song.id])
+
+  // Zoom, appliqué une fois l'audio décodé (wavesurfer le refuse avant).
+  useEffect(() => {
+    if (waveDuration > 0) wavesurferRef.current?.zoom(ZOOM_LEVELS[zoom])
+  }, [zoom, waveDuration])
 
   // Moteur audio : rechargé quand le morceau change ou quand les pistes deviennent disponibles.
   useEffect(() => {
@@ -89,6 +260,7 @@ export function Player({ song }: Props) {
     setStems(initialStems(stemNames))
     setPlaying(false)
     setCurrentTime(0)
+    setCountBeat(null)
 
     MixerEngine.load(sources, {
       signal: abort.signal,
@@ -105,6 +277,7 @@ export function Player({ song }: Props) {
           wavesurferRef.current?.setTime(time)
         })
         created.onEnded(() => setPlaying(false))
+        created.onCountIn(setCountBeat)
         engineRef.current = created
         setEngine(created)
         setLoad({ kind: 'ready' })
@@ -131,10 +304,17 @@ export function Player({ song }: Props) {
   useEffect(() => engine?.setRate(rate), [engine, rate])
   useEffect(() => engine?.setSemitones(semitones), [engine, semitones])
 
+  useEffect(() => {
+    engine?.setMetronome(metronome.enabled ? grid : null, metronome.withDrums)
+  }, [engine, metronome.enabled, metronome.withDrums, grid])
+  useEffect(() => engine?.setMetronomeVolume(metronome.volume), [engine, metronome.volume])
+
   const togglePlay = async () => {
     const current = engineRef.current
     if (!current) return
-    await current.toggle()
+    const settings: CountIn | undefined =
+      countIn.enabled && grid !== null ? { beats: countIn.bars * grid.beatsPerBar, grid } : undefined
+    await current.toggle(settings)
     setPlaying(current.isPlaying)
   }
 
@@ -181,6 +361,23 @@ export function Player({ song }: Props) {
         case '-':
           changeRate(-RATE_STEP)
           break
+        case 't':
+        case 'T':
+          tap()
+          break
+        case 'c':
+        case 'C':
+          setCountIn((c) => ({ ...c, enabled: !c.enabled }))
+          break
+        case 'm':
+        case 'M':
+          if (grid !== null) setMetronome((m) => ({ ...m, enabled: !m.enabled }))
+          break
+        case 'ArrowLeft':
+        case 'ArrowRight':
+          event.preventDefault()
+          nudgeGrid((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? FINE_NUDGE_S : NUDGE_S))
+          break
       }
     }
     window.addEventListener('keydown', onKey)
@@ -198,6 +395,20 @@ export function Player({ song }: Props) {
         </header>
 
         <div className="waveform" ref={containerRef} />
+        {waveWrapper && grid !== null && (
+          <BeatGridOverlay wrapper={waveWrapper} duration={waveDuration} grid={grid} pxPerSec={pxPerSec} />
+        )}
+        {grid !== null && (
+          <BeatGridControls
+            grid={grid}
+            modified={detectedGrid !== null && !sameGrid(grid, detectedGrid)}
+            zoom={zoom}
+            onZoom={changeZoom}
+            onNudge={nudgeGrid}
+            onDownbeatHere={downbeatHere}
+            onReset={() => changeGrid(null)}
+          />
+        )}
 
         {load.kind === 'loading' && (
           <p className="muted">
@@ -211,7 +422,7 @@ export function Player({ song }: Props) {
             ⏮
           </button>
           <button className="primary" onClick={() => void togglePlay()} disabled={!ready}>
-            {playing ? '⏸ Pause' : '▶ Lecture'}
+            {countBeat !== null ? `Décompte ${countBeat}` : playing ? '⏸ Pause' : '▶ Lecture'}
           </button>
           <span className="time">
             {formatTime(currentTime)} / {formatTime(engine?.duration ?? song.duration_s)}
@@ -241,14 +452,63 @@ export function Player({ song }: Props) {
           </span>
         </div>
 
+        <div className="controls">
+          <Tempo
+            grid={grid}
+            status={song.tempo_status}
+            rate={rate}
+            onFixedTempo={setFixedTempo}
+            onHalve={() => changeGrid(halveGrid)}
+            onDouble={() => changeGrid(doubleGrid)}
+            onAnalyze={analyze}
+            onTap={tap}
+            beatsPerBar={song.beats_per_bar}
+            onBeatsPerBar={changeBeatsPerBar}
+          />
+
+          <span className="count-in">
+            <label className="checkbox" title={grid === null ? 'Il faut un tempo' : undefined}>
+              <input
+                type="checkbox"
+                checked={countIn.enabled}
+                disabled={grid === null}
+                onChange={(e) => setCountIn((c) => ({ ...c, enabled: e.target.checked }))}
+              />
+              Décompte
+            </label>
+            <select
+              value={countIn.bars}
+              disabled={grid === null || !countIn.enabled}
+              onChange={(e) => setCountIn((c) => ({ ...c, bars: Number(e.target.value) }))}
+              aria-label="Durée du décompte"
+            >
+              {COUNT_IN_CHOICES.map((n) => (
+                <option key={n} value={n}>
+                  {n} mesure{n > 1 ? 's' : ''} ({n * song.beats_per_bar} temps)
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
+
         <p className="shortcuts muted">
           Raccourcis : <kbd>Espace</kbd> lecture/pause · <kbd>Début</kbd> revenir au début ·{' '}
-          <kbd>+</kbd> <kbd>-</kbd> vitesse · <kbd>1</kbd>…<kbd>{stemNames.length}</kbd> activer/couper
-          une piste
+          <kbd>+</kbd> <kbd>-</kbd> vitesse ·{' '}
+          <kbd>1</kbd>…<kbd>{stemNames.length}</kbd> activer/couper une piste · <kbd>T</kbd> tap
+          tempo · <kbd>C</kbd> décompte on/off · <kbd>M</kbd> métronome on/off · <kbd>←</kbd>{' '}
+          <kbd>→</kbd> décaler la grille (<kbd>Maj</kbd> : réglage fin)
         </p>
       </section>
 
-      <Mixer names={stemNames} stems={stems} onChange={changeStem} />
+      <Mixer
+        names={stemNames}
+        stems={stems}
+        onChange={changeStem}
+        metronome={metronome}
+        metronomeAvailable={grid !== null}
+        onMetronomeChange={(change) => setMetronome((m) => ({ ...m, ...change }))}
+        drumsStart={engine?.drumsStart ?? null}
+      />
     </>
   )
 }

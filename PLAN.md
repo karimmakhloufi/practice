@@ -11,7 +11,8 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 | **MVP** | Lecteur d'entraînement : ralenti sans changer la hauteur, transposition | Travailler un passage difficile à son rythme |
 | **MVP** | Paroles synchronisées qui défilent | Chanter et jouer en même temps |
 | **MVP** | Comptes utilisateurs sur invitation, chacun avec sa bibliothèque | Réserver l'accès au petit cercle |
-| V2 | Détection du tempo et des accords, métronome, décompte avant la lecture | Voir les accords au bon moment |
+| ✅ | Grille des temps détectée automatiquement (beat_this : chaque temps et les temps forts, donc tempo variable suivi, ex. Dammit 207–231 BPM), y compris pour les morceaux importés avant, et réglable (décalage, temps fort ici par passage, ×2, ÷2, tempo fixe saisi ou tapé, signature 4/4 par défaut ou 2/4 à 7/4, prise en compte pour regrouper les temps forts détectés en mesures), décompte d'une ou deux mesures avant la lecture, piste métronome dans le mixer (calée sur la grille des temps, suit le ralenti, s'arrête au choix à l'arrivée de la batterie repérée sur la piste séparée ou continue avec elle) | Partir et rester en rythme |
+| V2 | Détection des accords | Voir les accords au bon moment |
 | V2 | Bibliothèque de morceaux, sections nommées (couplet, refrain, solo), notes | Organiser son travail |
 | V3 | Suivi de progression (tempo atteint par section, temps de pratique) | Rester motivé |
 | V3 | Accordeur, enregistrement de sa prise par-dessus le backing track | S'écouter jouer |
@@ -30,7 +31,7 @@ Objectif : s'entraîner à jouer un morceau à la guitare sur un backing track (
 - Pour ralentir sans changer la hauteur : **SoundTouch** (soundtouchjs) ou **Rubber Band** (meilleure qualité). On peut aussi pré-calculer les versions à 70 %, 80 % et 90 % côté serveur.
 
 **Analyse (V2)** :
-- Tempo et temps forts : **beat_this** ou librosa.
+- Tempo et temps forts : **beat_this** (retenu : liste des temps et des temps forts, tempo variable), librosa pour le chargement et le silence de début.
 - Accords : **Chordino** (plugin NNLS) ou un modèle de reconnaissance d'accords. Précision correcte sur le pop/rock, moyenne sur le jazz.
 
 ## 3. Architecture recommandée

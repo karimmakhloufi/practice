@@ -9,10 +9,11 @@ import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 
+from app.bars import group_bars
 from app.config import settings
 from app.db import SessionDep
-from app.models import Song
-from app.schemas import SongOut, StatusUpdate
+from app.models import Song, grid_is_manual
+from app.schemas import SongOut, StatusUpdate, TempoUpdate
 
 router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
 
@@ -37,5 +38,32 @@ async def update_song_status(song_id: uuid.UUID, update: StatusUpdate, session: 
     song.progress = update.progress if update.status == "processing" else None
     if update.status == "ready":
         song.stems = update.stems
+    await session.commit()
+    return song
+
+
+@router.post(
+    "/songs/{song_id}/tempo",
+    response_model=SongOut,
+    dependencies=[Depends(check_worker_token)],
+)
+async def update_song_tempo(song_id: uuid.UUID, update: TempoUpdate, session: SessionDep) -> Song:
+    song = await session.get(Song, song_id)
+    if song is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Morceau introuvable")
+
+    song.tempo_status = update.status
+    if update.status == "done" and update.beats is not None:
+        # Regroupement en mesures selon la signature actuelle du morceau, réglée par l'utilisateur
+        # éventuellement pendant l'analyse.
+        hints = update.downbeat_hints or []
+        downbeats = group_bars(hints, len(update.beats), song.beats_per_bar)
+        # On ne remplace pas une grille déjà réglée à la main.
+        if not grid_is_manual(song):
+            song.beats = update.beats
+            song.downbeats = downbeats
+        song.beats_detected = update.beats
+        song.downbeats_detected = downbeats
+        song.downbeat_hints = hints
     await session.commit()
     return song

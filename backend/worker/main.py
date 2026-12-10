@@ -23,6 +23,7 @@ from arq.connections import RedisSettings
 from app.config import settings
 from app.constants import DEMUCS_MODEL, STEMS
 from app.storage import stems_dir, upload_path
+from worker.tempo import detect_beats, mean_bpm
 
 log = logging.getLogger("worker")
 
@@ -34,14 +35,14 @@ ERROR_LINES = 30
 SIGKILL = 9
 
 
-async def report(song_id: str, status: str, **extra: Any) -> bool:
-    """Signale l'avancement d'une séparation à l'API.
+async def report(song_id: str, status: str, *, kind: str = "status", **extra: Any) -> bool:
+    """Signale l'avancement à l'API. kind : "status" (séparation) ou "tempo".
 
     Renvoie False si le morceau n'existe plus (supprimé pendant le traitement).
     """
     async with httpx.AsyncClient(base_url=settings.api_url, timeout=30) as client:
         response = await client.post(
-            f"/internal/songs/{song_id}/status",
+            f"/internal/songs/{song_id}/{kind}",
             json={"status": status, **extra},
             headers={"X-Worker-Token": settings.worker_token},
         )
@@ -153,8 +154,23 @@ async def separate_song(ctx: dict[str, Any], song_id: str, filename: str) -> Non
     log.info("Morceau %s prêt", song_id)
 
 
+async def analyze_tempo(ctx: dict[str, Any], song_id: str, filename: str) -> None:
+    log.info("Analyse du tempo du morceau %s", song_id)
+    try:
+        beats, hints = await asyncio.to_thread(detect_beats, upload_path(filename))
+    except Exception:
+        log.exception("Échec de l'analyse du tempo du morceau %s", song_id)
+        await report(song_id, "failed", kind="tempo")
+        return
+    if not await report(song_id, "done", kind="tempo", beats=beats, downbeat_hints=hints):
+        return
+    log.info(
+        "Tempo du morceau %s : %d temps, %s BPM en moyenne", song_id, len(beats), mean_bpm(beats)
+    )
+
+
 class WorkerSettings:
-    functions: ClassVar = [separate_song]
+    functions: ClassVar = [separate_song, analyze_tempo]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     # Une seule séparation à la fois : Demucs consomme beaucoup de RAM et de CPU.
     max_jobs = 1

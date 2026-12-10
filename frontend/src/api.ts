@@ -1,4 +1,7 @@
+import type { BeatGrid } from './beats'
+
 export type SongStatus = 'uploaded' | 'queued' | 'processing' | 'ready' | 'failed'
+export type TempoStatus = 'none' | 'queued' | 'done' | 'failed'
 
 export type Song = {
   id: string
@@ -10,6 +13,15 @@ export type Song = {
   error: string | null
   /** Avancement de la séparation en cours (0 à 100), null hors séparation. */
   progress: number | null
+  tempo_status: TempoStatus
+  /** Position (s) de chaque temps, croissante (réglable) : le tempo peut varier. */
+  beats: number[] | null
+  beats_detected: number[] | null
+  /** Index dans beats des temps forts (débuts de mesure). */
+  downbeats: number[] | null
+  downbeats_detected: number[] | null
+  /** Signature : nombre de temps par mesure (4 pour 4/4, par défaut). */
+  beats_per_bar: number
   created_at: string
 }
 
@@ -67,7 +79,27 @@ export const api = {
     if (!response.ok) throw new Error(`Suppression impossible (erreur ${response.status})`)
   },
 
-  separateSong: (id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
+  separateSong:(id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
+
+  analyzeSong: (id: string) => request<Song>(`/api/songs/${id}/analyze`, { method: 'POST' }),
+
+  /**
+   * Enregistre des réglages du morceau. grid : grille réglée à la main, ou null pour revenir à
+   * la grille détectée. beatsPerBar : signature, appliquée après la grille (qui est regroupée).
+   */
+  updateSong: (id: string, change: { grid?: BeatGrid | null; beatsPerBar?: number }) => {
+    const body: Record<string, unknown> = {}
+    if (change.grid !== undefined) {
+      body.beats = change.grid?.beats ?? null
+      body.downbeats = change.grid?.downbeats ?? null
+    }
+    if (change.beatsPerBar !== undefined) body.beats_per_bar = change.beatsPerBar
+    return request<Song>(`/api/songs/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  },
 
   audioUrl: (id: string) => `/api/songs/${id}/audio`,
 

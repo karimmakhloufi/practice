@@ -374,6 +374,12 @@ kbd {
   gap: 0.75rem;
 }
 
+/* Réglage du métronome, sous sa ligne dans le mixer. */
+.metronome-option {
+  padding-left: 0.25rem;
+  font-size: 0.9rem;
+}
+
 .stem.silent .volume,
 .stem.silent input {
   opacity: 0.4;
@@ -421,4 +427,93 @@ kbd {
   font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--muted);
+}
+
+/* Tempo et décompte */
+
+.tempo,
+.count-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tempo button,
+.count-in button {
+  padding: 0.2rem 0.6rem;
+}
+
+.tempo-label {
+  margin-right: 0.25rem;
+}
+
+.bpm-input {
+  width: 5rem;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.3rem 0.5rem;
+  text-align: center;
+}
+
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: underline dotted;
+}
+
+button.link:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.checkbox input {
+  accent-color: var(--accent);
+}
+
+select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.3rem 0.5rem;
+}
+
+select:disabled {
+  opacity: 0.5;
+}
+
+/* Grille des temps */
+
+.beat-grid,
+.beat-grid .zoom,
+.beat-grid .grid-adjust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.beat-grid {
+  gap: 0.5rem 1.5rem;
+}
+
+.beat-grid button {
+  padding: 0.2rem 0.6rem;
+}
+
+.beat-grid .muted {
+  font-variant-numeric: tabular-nums;
 }
