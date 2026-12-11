@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type Song, type SongStatus } from './api'
+import { api, type Setlist, type Song, type SongStatus } from './api'
 import { formatTime } from './format'
 import { Player } from './Player'
+import { Setlists, type SetlistRun } from './Setlists'
 import { UploadModal, type UploadProgress } from './UploadModal'
 
 const STATUS_LABELS: Record<SongStatus, string> = {
@@ -29,6 +30,17 @@ export default function App() {
   const uploadAbort = useRef<AbortController | null>(null)
   const uploading = upload !== null
   const [error, setError] = useState<string | null>(null)
+  const [tab, setTab] = useState<'songs' | 'setlists'>('songs')
+  const [setlists, setSetlists] = useState<Setlist[]>([])
+  const [selectedSetlistId, setSelectedSetlistId] = useState<string | null>(null)
+  // Setlist en lecture. token : change à chaque morceau lancé, pour que le lecteur le joue
+  // (même s'il revient deux fois de suite).
+  const [run, setRun] = useState<(SetlistRun & { token: number }) | null>(null)
+  const runToken = useRef(0)
+
+  useEffect(() => {
+    api.listSetlists().then(setSetlists, (e: Error) => setError(e.message))
+  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -93,13 +105,73 @@ export default function App() {
     setSongs((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
   }, [])
 
+  /** Exécute une action sur les setlists et affiche son erreur éventuelle. */
+  const withError = async (action: () => Promise<void>) => {
+    setError(null)
+    try {
+      await action()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  const replaceSetlist = (updated: Setlist) =>
+    setSetlists((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+
+  const runSetlist = run ? setlists.find((s) => s.id === run.setlistId) : undefined
+
+  /** Lance la setlist à partir du morceau d'index donné ; au-delà du dernier, la lecture s'arrête. */
+  const playSetlistAt = (setlist: Setlist, index: number) => {
+    const songId = setlist.song_ids[index]
+    if (songId === undefined) {
+      setRun(null)
+      return
+    }
+    setSelectedId(songId)
+    runToken.current += 1
+    setRun({ setlistId: setlist.id, index, token: runToken.current })
+  }
+
+  const nextInSetlist = () => {
+    if (run && runSetlist) playSetlistAt(runSetlist, run.index + 1)
+  }
+
+  // Fin d'un morceau de la setlist : on enchaîne sur le suivant.
+  const onSongEnded = () => {
+    if (run && runSetlist && runSetlist.song_ids[run.index] === selectedId) nextInSetlist()
+  }
+
+  // N : morceau suivant pendant une setlist.
+  useEffect(() => {
+    if (!run) return
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key === 'n' || event.key === 'N') nextInSetlist()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  /** Ouvre un morceau à la main : la setlist en cours s'arrête. */
+  const openSong = (id: string) => {
+    setRun(null)
+    setSelectedId(id)
+  }
+
   const onDelete = async (song: Song) => {
     if (!window.confirm(`Supprimer « ${song.title} » et ses pistes ?`)) return
     setError(null)
     try {
       await api.deleteSong(song.id)
-      if (selectedId === song.id) setSelectedId(null)
+      if (selectedId === song.id) {
+        setSelectedId(null)
+        setRun(null)
+      }
       setSongs((prev) => prev.filter((s) => s.id !== song.id))
+      // Le serveur l'a retiré des setlists.
+      setSetlists(await api.listSetlists())
     } catch (e) {
       setError((e as Error).message)
     }
@@ -126,37 +198,114 @@ export default function App() {
 
         {error && <p className="error">{error}</p>}
 
-        <ul className="song-list">
-          {songs.map((song) => (
-            <li key={song.id} className="song-item">
-              <button
-                className={`song ${song.id === selectedId ? 'active' : ''}`}
-                onClick={() => setSelectedId(song.id)}
-              >
-                <span className="song-title">{song.title}</span>
-                <span className="muted">
-                  {song.artist ?? 'Artiste inconnu'} · {formatTime(song.duration_s)}
-                </span>
-                <span className={`status status-${song.status}`}>{statusLabel(song)}</span>
-              </button>
-              <button
-                className="song-delete"
-                onClick={() => void onDelete(song)}
-                title="Supprimer le morceau"
-                aria-label={`Supprimer ${song.title}`}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-          {songs.length === 0 && <li className="muted">Aucun morceau pour l'instant.</li>}
-        </ul>
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'songs'} className={tab === 'songs' ? 'on' : ''} onClick={() => setTab('songs')}>
+            Morceaux
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'setlists'}
+            className={tab === 'setlists' ? 'on' : ''}
+            onClick={() => setTab('setlists')}
+          >
+            Setlists
+          </button>
+        </div>
+
+        {tab === 'setlists' && (
+          <Setlists
+            setlists={setlists}
+            songs={songs}
+            selectedId={selectedSetlistId}
+            onSelect={setSelectedSetlistId}
+            onCreate={(name) =>
+              void withError(async () => {
+                const created = await api.createSetlist(name)
+                setSetlists((prev) => [...prev, created])
+                setSelectedSetlistId(created.id)
+              })
+            }
+            onRename={(setlist, name) =>
+              void withError(async () => replaceSetlist(await api.updateSetlist(setlist.id, { name })))
+            }
+            onDelete={(setlist) => {
+              if (!window.confirm(`Supprimer la setlist « ${setlist.name} » ? Les morceaux sont conservés.`)) return
+              void withError(async () => {
+                await api.deleteSetlist(setlist.id)
+                setSetlists((prev) => prev.filter((s) => s.id !== setlist.id))
+                setSelectedSetlistId(null)
+                if (run?.setlistId === setlist.id) setRun(null)
+              })
+            }}
+            onChangeSongs={(setlist, songIds) => {
+              // Affiché tout de suite, remplacé par la réponse du serveur.
+              replaceSetlist({ ...setlist, song_ids: songIds })
+              void withError(async () => replaceSetlist(await api.updateSetlist(setlist.id, { songIds })))
+            }}
+            onPlay={playSetlistAt}
+            onOpenSong={openSong}
+            run={run}
+          />
+        )}
+
+        {tab === 'songs' && (
+          <ul className="song-list">
+            {songs.map((song) => (
+              <li key={song.id} className="song-item">
+                <button
+                  className={`song ${song.id === selectedId ? 'active' : ''}`}
+                  onClick={() => openSong(song.id)}
+                >
+                  <span className="song-title">{song.title}</span>
+                  <span className="muted">
+                    {song.artist ?? 'Artiste inconnu'} · {formatTime(song.duration_s)}
+                  </span>
+                  <span className={`status status-${song.status}`}>{statusLabel(song)}</span>
+                </button>
+                <button
+                  className="song-delete"
+                  onClick={() => void onDelete(song)}
+                  title="Supprimer le morceau"
+                  aria-label={`Supprimer ${song.title}`}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+            {songs.length === 0 && <li className="muted">Aucun morceau pour l'instant.</li>}
+          </ul>
+        )}
       </aside>
 
       <main className="main">
         {selected ? (
           <>
-            <Player song={selected} onSongUpdate={onSongUpdate} />
+            {run && runSetlist && (
+              <section className="setlist-bar">
+                <span>
+                  Setlist <strong>{runSetlist.name}</strong> · {run.index + 1}/{runSetlist.song_ids.length}
+                </span>
+                <span className="muted">
+                  {run.index + 1 < runSetlist.song_ids.length
+                    ? `Ensuite : ${songs.find((s) => s.id === runSetlist.song_ids[run.index + 1])?.title ?? '?'}`
+                    : 'Dernier morceau'}
+                </span>
+                <span className="setlist-bar-actions">
+                  <button onClick={nextInSetlist} title="Morceau suivant (N)">
+                    {run.index + 1 < runSetlist.song_ids.length ? '⏭ Suivant' : '⏹ Terminer'}
+                  </button>
+                  <button onClick={() => setRun(null)} title="Quitter la setlist (la lecture continue)">
+                    Quitter
+                  </button>
+                </span>
+              </section>
+            )}
+            <Player
+              song={selected}
+              onSongUpdate={onSongUpdate}
+              autoPlay={run?.token}
+              onEnded={onSongEnded}
+            />
 
             {selected.status !== 'ready' && (
               <section className="stems">

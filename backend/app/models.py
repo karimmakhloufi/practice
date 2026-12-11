@@ -63,9 +63,24 @@ class Song(Base):
     lyrics_status: Mapped[str] = mapped_column(String(20), default="none", server_default="none")
     lyrics_offset: Mapped[float] = mapped_column(default=0.0, server_default="0")
 
+    # Dernier réglage du mixer, par piste : {"guitar": {"enabled": bool, "solo": bool,
+    # "volume": float}, …}. Repris à l'ouverture du morceau et pendant une setlist.
+    mix: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # owner_id arrivera en semaine 5, avec les comptes utilisateurs (nouvelle migration Alembic).
+
+
+class Setlist(Base):
+    """Liste de morceaux à lire à la suite, dans l'ordre de song_ids (un morceau peut y revenir)."""
+
+    __tablename__ = "setlists"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(100))
+    song_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 def sections_are_manual(song: Song) -> bool:

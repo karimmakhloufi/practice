@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.db import engine
-from app.routers import internal, songs
+from app.routers import internal, setlists, songs
 from app.storage import ensure_dirs
 
 
@@ -22,6 +22,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Practice — entraînement guitare", lifespan=lifespan)
 app.include_router(songs.router)
+app.include_router(setlists.router)
 app.include_router(internal.router)
 
 

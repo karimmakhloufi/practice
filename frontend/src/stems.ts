@@ -34,10 +34,14 @@ export function sortStems(names: string[]): string[] {
   return [...names].sort((a, b) => rank(a) - rank(b))
 }
 
-/** État initial : toutes les pistes actives, à 100 %. */
-export function initialStems(names: string[]): StemsState {
+/**
+ * État initial : le dernier réglage enregistré pour le morceau (saved), et pour les pistes qui
+ * n'y figurent pas, active à 100 %.
+ */
+export function initialStems(names: string[], saved: StemsState = {}): StemsState {
   const state: StemsState = {}
-  for (const name of names) state[name] = { enabled: true, solo: false, volume: 1 }
+  const defaults: StemState = { enabled: true, solo: false, volume: 1 }
+  for (const name of names) state[name] = { ...defaults, ...saved[name] }
   return state
 }
 

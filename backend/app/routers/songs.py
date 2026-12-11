@@ -13,7 +13,7 @@ from app.bars import group_bars, regroup
 from app.constants import ALLOWED_EXTENSIONS, STEMS
 from app.db import SessionDep
 from app.jobs import enqueue_lyrics, enqueue_sections, enqueue_tempo
-from app.models import Song, grid_is_manual
+from app.models import Setlist, Song, grid_is_manual
 from app.schemas import SongOut, SongUpdate
 from app.storage import stem_path, stems_dir, upload_path
 
@@ -154,6 +154,8 @@ async def update_song(
             song.downbeats = update.downbeats
     if update.lyrics_offset is not None:
         song.lyrics_offset = round(update.lyrics_offset, 3)
+    if update.mix is not None:
+        song.mix = {name: stem.model_dump() for name, stem in update.mix.items()}
     if update.sections is not None:
         sections = sorted(update.sections, key=lambda section: section.start)
         song.sections = [section.model_dump() for section in sections]
@@ -175,6 +177,11 @@ async def delete_song(song_id: uuid.UUID, session: SessionDep) -> None:
     """
     song = await _get_song(song_id, session)
     filename = song.filename
+    # Le morceau quitte les setlists où il figurait.
+    key = str(song_id)
+    for setlist in await session.scalars(select(Setlist)):
+        if key in setlist.song_ids:
+            setlist.song_ids = [i for i in setlist.song_ids if i != key]
     await session.delete(song)
     await session.commit()
     upload_path(filename).unlink(missing_ok=True)

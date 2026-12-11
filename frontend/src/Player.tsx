@@ -82,6 +82,13 @@ type Props = {
   song: Song
   /** Appelé quand le morceau est modifié sur le serveur (tempo réglé, analyse relancée…). */
   onSongUpdate: (song: Song) => void
+  /**
+   * Lecture automatique depuis le début, avec décompte s'il y a une grille (setlist) : chaque
+   * nouvelle valeur lance une lecture, dès que les pistes sont chargées.
+   */
+  autoPlay?: number
+  /** Appelé quand la lecture arrive à la fin du morceau. */
+  onEnded?: () => void
 }
 
 type LoadState =
@@ -95,7 +102,7 @@ type LoadState =
  * La lecture passe par MixerEngine (toutes les pistes synchronisées). wavesurfer.js ne sert
  * qu'à afficher la forme d'onde du morceau original et à se déplacer dans le morceau.
  */
-export function Player({ song, onSongUpdate }: Props) {
+export function Player({ song, onSongUpdate, autoPlay, onEnded }: Props) {
   const separated = song.status === 'ready' && song.stems.length > 0
   // Clé texte : la liste des morceaux est rafraîchie régulièrement (nouveaux tableaux à chaque
   // fois), il ne faut recharger les pistes que si leur liste change vraiment.
@@ -112,7 +119,21 @@ export function Player({ song, onSongUpdate }: Props) {
   const [currentTime, setCurrentTime] = useState(0)
   const [rate, setRate] = useState(1)
   const [semitones, setSemitones] = useState(0)
-  const [stems, setStems] = useState<StemsState>(() => initialStems(stemNames))
+  // Mixer : repart du dernier réglage du morceau, enregistré à la fin des réglages.
+  // stemsRef suit l'état sans attendre le rendu (touches enchaînées).
+  const [stems, setStemsState] = useState<StemsState>(() => initialStems(stemNames, song.mix))
+  const stemsRef = useRef(stems)
+  const setStems = (next: StemsState) => {
+    stemsRef.current = next
+    setStemsState(next)
+  }
+  const songMix = useRef(song.mix)
+  const saveMixTimer = useRef<number | undefined>(undefined)
+  const onEndedRef = useRef(onEnded)
+  useEffect(() => {
+    songMix.current = song.mix
+    onEndedRef.current = onEnded
+  })
   const [countIn, setCountIn] = useState<CountInSettings>(loadCountInSettings)
   const [countBeat, setCountBeat] = useState<number | null>(null)
   const [metronome, setMetronome] = useState<MetronomeSettings>(loadMetronomeSettings)
@@ -343,7 +364,7 @@ export function Player({ song, onSongUpdate }: Props) {
     let loaded: MixerEngine | null = null
 
     setLoad({ kind: 'loading', loaded: 0, total: sources.length })
-    setStems(initialStems(stemNames))
+    setStems(initialStems(stemNames, songMix.current))
     setPlaying(false)
     setCurrentTime(0)
     setCountBeat(null)
@@ -362,7 +383,10 @@ export function Player({ song, onSongUpdate }: Props) {
           setCurrentTime(time)
           wavesurferRef.current?.setTime(time)
         })
-        created.onEnded(() => setPlaying(false))
+        created.onEnded(() => {
+          setPlaying(false)
+          onEndedRef.current?.()
+        })
         created.onCountIn(setCountBeat)
         engineRef.current = created
         setEngine(created)
@@ -398,6 +422,20 @@ export function Player({ song, onSongUpdate }: Props) {
   /** Décompte avant la lecture, si la case est cochée et qu'il y a une grille. */
   const countInSettings = (): CountIn | undefined =>
     countIn.enabled && grid !== null ? { beats: countIn.bars * grid.beatsPerBar, grid } : undefined
+
+  // Lecture automatique (setlist) : depuis le début, avec le décompte réglé, même s'il est
+  // désactivé pour la lecture normale. engineRef écarte le moteur du morceau précédent, déjà
+  // libéré mais encore dans l'état pendant ce rendu.
+  const autoPlayed = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (autoPlay === undefined || autoPlayed.current === autoPlay) return
+    if (!engine || engineRef.current !== engine) return
+    autoPlayed.current = autoPlay
+    engine.pause()
+    engine.seek(0)
+    const withCountIn = grid !== null ? { beats: countIn.bars * grid.beatsPerBar, grid } : undefined
+    void engine.play(withCountIn).then(() => setPlaying(engine.isPlaying))
+  }, [autoPlay, engine, grid, countIn.bars])
 
   const togglePlay = async () => {
     const current = engineRef.current
@@ -462,7 +500,13 @@ export function Player({ song, onSongUpdate }: Props) {
   }
 
   const changeStem = (name: string, change: Partial<StemsState[string]>) => {
-    setStems((prev) => ({ ...prev, [name]: { ...prev[name], ...change } }))
+    const next = { ...stemsRef.current, [name]: { ...stemsRef.current[name], ...change } }
+    setStems(next)
+    window.clearTimeout(saveMixTimer.current)
+    saveMixTimer.current = window.setTimeout(() => {
+      saveMixTimer.current = undefined
+      saveSong({ mix: next })
+    }, GRID_SAVE_DELAY_MS)
   }
 
   // Raccourcis clavier, pensés pour être utilisés avec la guitare dans les mains.

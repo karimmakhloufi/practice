@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.bars import MAX_BEATS_PER_BAR, MIN_BEATS_PER_BAR
+from app.constants import ORIGINAL_STEM, STEMS
 
 SongStatus = Literal["uploaded", "queued", "processing", "ready", "failed"]
 TempoStatus = Literal["none", "queued", "done", "failed"]
@@ -14,6 +15,7 @@ LyricsStatus = Literal["none", "queued", "done", "not_found", "failed"]
 # Garde-fous sur ce qu'envoie le navigateur.
 MAX_BEATS = 20_000
 MAX_SECTIONS = 100
+MAX_SETLIST_SONGS = 200
 
 
 def _increasing(values: list[float] | list[int]) -> bool:
@@ -25,6 +27,14 @@ class Section(BaseModel):
 
     name: str = Field(min_length=1, max_length=60)
     start: float = Field(ge=0)
+
+
+class StemMix(BaseModel):
+    """Réglage d'une piste dans le mixer."""
+
+    enabled: bool
+    solo: bool = False
+    volume: float = Field(default=1, ge=0, le=1.5)
 
 
 class LyricsLine(BaseModel):
@@ -67,6 +77,7 @@ class SongOut(BaseModel):
     lyrics: Lyrics | None
     lyrics_status: LyricsStatus
     lyrics_offset: float
+    mix: dict[str, StemMix]
     created_at: datetime
 
 
@@ -77,6 +88,7 @@ class SongUpdate(BaseModel):
     beats_per_bar : signature (temps par mesure), appliquée après la grille éventuelle.
     sections : liste complète des sections, qui remplace l'ancienne.
     lyrics_offset : décalage des paroles (s).
+    mix : réglage du mixer, piste par piste (remplace l'ancien).
     """
 
     beats: list[float] | None = Field(default=None, min_length=2, max_length=MAX_BEATS)
@@ -84,9 +96,14 @@ class SongUpdate(BaseModel):
     beats_per_bar: int | None = Field(default=None, ge=MIN_BEATS_PER_BAR, le=MAX_BEATS_PER_BAR)
     sections: list[Section] | None = Field(default=None, max_length=MAX_SECTIONS)
     lyrics_offset: float | None = Field(default=None, ge=-30, le=30)
+    mix: dict[str, StemMix] | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "SongUpdate":
+        if self.mix is not None and any(
+            name not in STEMS and name != ORIGINAL_STEM for name in self.mix
+        ):
+            raise ValueError("Piste inconnue dans le mix")
         if self.beats is None:
             return self
         if not _increasing(self.beats):
@@ -98,6 +115,26 @@ class SongUpdate(BaseModel):
         ):
             raise ValueError("Les temps forts doivent être des index de temps, croissants")
         return self
+
+
+class SetlistOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    song_ids: list[uuid.UUID]
+    created_at: datetime
+
+
+class SetlistCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class SetlistUpdate(BaseModel):
+    """name : nouveau nom. song_ids : liste complète des morceaux, dans l'ordre de lecture."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    song_ids: list[uuid.UUID] | None = Field(default=None, max_length=MAX_SETLIST_SONGS)
 
 
 class StatusUpdate(BaseModel):

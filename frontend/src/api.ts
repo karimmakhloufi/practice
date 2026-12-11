@@ -1,4 +1,5 @@
 import type { BeatGrid } from './beats'
+import type { StemsState } from './stems'
 
 export type SongStatus = 'uploaded' | 'queued' | 'processing' | 'ready' | 'failed'
 /** Passage nommé du morceau (intro, couplet 1…), de son début au début de la suivante. */
@@ -50,8 +51,19 @@ export type Song = {
   lyrics_status: LyricsStatus
   /** Décalage (s) ajouté aux temps des paroles, réglé par l'utilisateur. */
   lyrics_offset: number
+  /** Dernier réglage du mixer, par piste. */
+  mix: StemsState
   created_at: string
 }
+
+/** Morceaux à lire à la suite, dans l'ordre de song_ids. */
+export type Setlist = { id: string; name: string; song_ids: string[]; created_at: string }
+
+const jsonBody = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init)
@@ -121,10 +133,17 @@ export const api = {
    * Enregistre des réglages du morceau. grid : grille réglée à la main, ou null pour revenir à
    * la grille détectée. beatsPerBar : signature, appliquée après la grille (qui est regroupée).
    * sections : liste complète, qui remplace l'ancienne. lyricsOffset : décalage des paroles.
+   * mix : réglage du mixer, piste par piste.
    */
   updateSong: (
     id: string,
-    change: { grid?: BeatGrid | null; beatsPerBar?: number; sections?: Section[]; lyricsOffset?: number },
+    change: {
+      grid?: BeatGrid | null
+      beatsPerBar?: number
+      sections?: Section[]
+      lyricsOffset?: number
+      mix?: StemsState
+    },
   ) => {
     const body: Record<string, unknown> = {}
     if (change.grid !== undefined) {
@@ -134,11 +153,21 @@ export const api = {
     if (change.beatsPerBar !== undefined) body.beats_per_bar = change.beatsPerBar
     if (change.sections !== undefined) body.sections = change.sections
     if (change.lyricsOffset !== undefined) body.lyrics_offset = change.lyricsOffset
-    return request<Song>(`/api/songs/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    if (change.mix !== undefined) body.mix = change.mix
+    return request<Song>(`/api/songs/${id}`, jsonBody('PATCH', body))
+  },
+
+  listSetlists: () => request<Setlist[]>('/api/setlists'),
+
+  createSetlist: (name: string) => request<Setlist>('/api/setlists', jsonBody('POST', { name })),
+
+  /** name : nouveau nom. songIds : liste complète des morceaux, dans l'ordre de lecture. */
+  updateSetlist: (id: string, change: { name?: string; songIds?: string[] }) =>
+    request<Setlist>(`/api/setlists/${id}`, jsonBody('PATCH', { name: change.name, song_ids: change.songIds })),
+
+  deleteSetlist: async (id: string) => {
+    const response = await fetch(`/api/setlists/${id}`, { method: 'DELETE' })
+    if (!response.ok) throw new Error(`Suppression impossible (erreur ${response.status})`)
   },
 
   audioUrl: (id: string) => `/api/songs/${id}/audio`,
