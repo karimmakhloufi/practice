@@ -3,13 +3,15 @@ import { Accounts } from './Accounts'
 import { api, type Setlist, type Song, type SongStatus, type User } from './api'
 import { formatTime } from './format'
 import { Player } from './Player'
+import { SeparationSteps } from './SeparationSteps'
 import { Setlists, type SetlistRun } from './Setlists'
 import { UploadModal, type UploadProgress } from './UploadModal'
 
 const STATUS_LABELS: Record<SongStatus, string> = {
   uploaded: 'Pistes non séparées',
-  queued: 'En attente de séparation…',
-  processing: 'Séparation en cours…',
+  queued: 'En attente de traitement…',
+  // Séparation commencée, en attente d'un GPU tant qu'aucun avancement n'est signalé.
+  processing: 'En attente de traitement…',
   ready: 'Pistes prêtes',
   failed: 'Échec de la séparation',
 }
@@ -17,7 +19,7 @@ const STATUS_LABELS: Record<SongStatus, string> = {
 /** Libellé du statut, avec l'avancement pendant la séparation. */
 function statusLabel(song: Song): string {
   if (song.status === 'processing' && song.progress !== null) {
-    return `Séparation en cours… ${song.progress} %`
+    return `Traitement en cours… ${song.progress} %`
   }
   return STATUS_LABELS[song.status]
 }
@@ -199,19 +201,24 @@ export default function App({ user, onLogout }: Props) {
           </span>
         </header>
 
-        <label className={`upload ${uploading ? 'disabled' : ''}`}>
-          {uploading ? 'Import en cours…' : '+ Importer un morceau'}
-          <input
-            type="file"
-            accept=".mp3,.flac,.wav,.ogg,.m4a,audio/*"
-            disabled={uploading}
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) void onUpload(file)
-            }}
-          />
-        </label>
+        <div className="upload-row">
+          <a className="download-link" href="https://spotidown.app/" target="_blank" rel="noopener noreferrer">
+            Télécharger un morceau ↗
+          </a>
+          <label className={`upload ${uploading ? 'disabled' : ''}`}>
+            {uploading ? 'Import en cours…' : '+ Importer un morceau'}
+            <input
+              type="file"
+              accept=".mp3,.flac,.wav,.ogg,.m4a,audio/*"
+              disabled={uploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void onUpload(file)
+              }}
+            />
+          </label>
+        </div>
 
         {error && <p className="error">{error}</p>}
 
@@ -322,36 +329,26 @@ export default function App({ user, onLogout }: Props) {
               onSongUpdate={onSongUpdate}
               autoPlay={run?.token}
               onEnded={onSongEnded}
-            />
-
-            {selected.status !== 'ready' && (
-              <section className="stems">
-                <h3>Séparation des pistes</h3>
-                <p className="muted">{statusLabel(selected)}</p>
-                {selected.status === 'processing' && (
-                  <div
-                    className={`progress ${selected.progress === null ? 'indeterminate' : ''}`}
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={selected.progress ?? undefined}
-                  >
-                    <div
-                      className="progress-bar"
-                      style={selected.progress === null ? undefined : { width: `${selected.progress}%` }}
-                    />
+              separation={
+                selected.status !== 'ready' && (
+                  <div className="stems">
+                    {selected.status === 'queued' || selected.status === 'processing' ? (
+                      <SeparationSteps song={selected} />
+                    ) : (
+                      <p className="muted">{STATUS_LABELS[selected.status]}</p>
+                    )}
+                    {selected.status === 'failed' && selected.error && (
+                      <pre className="error">{selected.error}</pre>
+                    )}
+                    {(selected.status === 'uploaded' || selected.status === 'failed') && (
+                      <button onClick={() => void onSeparate(selected.id)}>
+                        Séparer les pistes (chant, guitare, basse, batterie, piano, autres)
+                      </button>
+                    )}
                   </div>
-                )}
-                {selected.status === 'failed' && selected.error && (
-                  <pre className="error">{selected.error}</pre>
-                )}
-                {(selected.status === 'uploaded' || selected.status === 'failed') && (
-                  <button onClick={() => void onSeparate(selected.id)}>
-                    Séparer les pistes (chant, guitare, basse, batterie, piano, autres)
-                  </button>
-                )}
-              </section>
-            )}
+                )
+              }
+            />
           </>
         ) : (
           <p className="muted empty">Importe un morceau ou choisis-en un dans la liste.</p>

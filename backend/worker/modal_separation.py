@@ -1,6 +1,7 @@
 """Séparation de pistes sur GPU à la demande, chez Modal (modal.com).
 
-Le worker envoie le fichier audio, la fonction le sépare sur un GPU T4 avec le même code que
+Le worker envoie le fichier audio, la fonction le sépare sur GPU (T4, ou L4 / A10G si aucun
+T4 n'est libre) avec le même code que
 sur CPU (worker.separation) et renvoie l'avancement puis les 6 pistes MP3. Modal ne garde pas
 les fichiers : ils n'existent que le temps de la séparation, dans le conteneur.
 
@@ -44,7 +45,9 @@ app = modal.App(APP_NAME, image=image)
 
 
 @app.function(
-    gpu="T4",
+    # Par ordre de préférence : Modal prend le premier disponible. Le T4 est le moins cher ;
+    # s'il n'y en a plus de libre, l'appel attendrait sans fin au lieu de passer à un autre.
+    gpu=["T4", "L4", "A10G"],
     timeout=15 * 60,
     # Conteneur gardé 30 s après une séparation : le morceau suivant d'un import groupé
     # démarre tout de suite, sans payer longtemps un GPU inactif.
@@ -60,6 +63,9 @@ def separate(audio: bytes, suffix: str) -> Iterator[tuple]:
 
     from worker.separation import separate as run_separation
 
+    # Signal de démarrage : l'appli passe de « en attente de traitement » à « traitement en
+    # cours » dès que le GPU est là, sans attendre le chargement du modèle.
+    yield ("progress", 0)
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / f"source{suffix}"
         source.write_bytes(audio)

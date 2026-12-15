@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { formatTime } from './format'
 import { effectiveGain, stemLabel, type StemsState } from './stems'
 
@@ -14,9 +15,20 @@ type Props = {
   onMetronomeChange: (change: Partial<MetronomeSettings>) => void
   /** Arrivée de la batterie (s), où le métronome peut s'arrêter ; null : inconnue, tout le morceau. */
   drumsStart: number | null
+  /** Affiché sous le titre : état de la séparation des pistes, tant qu'elle n'est pas finie. */
+  children?: ReactNode
 }
 
-export function Mixer({ names, stems, onChange, metronome, metronomeAvailable, onMetronomeChange, drumsStart }: Props) {
+export function Mixer({
+  names,
+  stems,
+  onChange,
+  metronome,
+  metronomeAvailable,
+  onMetronomeChange,
+  drumsStart,
+  children,
+}: Props) {
   const metronomeOn = metronome.enabled && metronomeAvailable
   const metronomeSpan =
     drumsStart === null
@@ -27,6 +39,7 @@ export function Mixer({ names, stems, onChange, metronome, metronomeAvailable, o
   return (
     <section className="mixer">
       <h3>Pistes</h3>
+      {children}
 
       <ul className="stem-list">
         {names.map((name, i) => {

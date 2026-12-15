@@ -169,6 +169,23 @@ kbd {
   }
 }
 
+.upload-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.upload-row .upload {
+  align-self: stretch;
+}
+
+.download-link {
+  color: var(--accent);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
 .upload {
   display: block;
   text-align: center;
@@ -311,10 +328,6 @@ kbd {
 /* Pistes */
 
 .stems {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1.25rem;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
@@ -327,6 +340,55 @@ kbd {
 
 .stems .progress {
   align-self: stretch;
+}
+
+/* Étapes de la séparation : faites, en cours, à venir. */
+.separation-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--muted);
+}
+
+.separation-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.separation-steps li.current {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.separation-steps li.current .muted {
+  font-weight: normal;
+}
+
+.step-mark {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  flex-shrink: 0;
+}
+
+.separation-steps li.done .step-mark {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.separation-steps li.current .step-mark {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
 }
 
 .transpose {
@@ -347,11 +409,10 @@ kbd {
 
 /* Mixer */
 
+/* Dans le lecteur, séparé des sections par un filet, comme les paroles. */
 .mixer {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1.25rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;

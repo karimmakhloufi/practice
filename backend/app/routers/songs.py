@@ -13,7 +13,7 @@ from app.auth import CurrentUser
 from app.bars import group_bars, regroup
 from app.constants import ALLOWED_EXTENSIONS, STEMS
 from app.db import SessionDep
-from app.jobs import enqueue_lyrics, enqueue_sections, enqueue_tempo
+from app.jobs import enqueue_lyrics, enqueue_sections, enqueue_separation, enqueue_tempo
 from app.models import Setlist, Song, User, grid_is_manual
 from app.schemas import SongOut, SongUpdate
 from app.storage import stem_path, stems_dir, upload_path
@@ -98,7 +98,11 @@ async def upload_song(
         # Échec avant l'enregistrement en base : on ne laisse pas de fichier orphelin.
         dest.unlink(missing_ok=True)
         raise
+    # Le worker traite une tâche à la fois, dans l'ordre : le tempo (rapide) d'abord, puis la
+    # séparation, et les paroles après, pour les caler sur la piste vocale. La détection des
+    # sections, lancée à la fin de l'analyse du tempo, passe elle aussi après la séparation.
     await enqueue_tempo(song, request, session)
+    await enqueue_separation(song, request, session)
     await enqueue_lyrics(song, request, session)
     return song
 
@@ -267,13 +271,5 @@ async def separate_song(
     if song.status == "ready":
         return song
 
-    song.status = "queued"
-    song.error = None
-    await session.commit()
-    try:
-        await request.app.state.arq.enqueue_job("separate_song", str(song.id), song.filename)
-    except Exception:
-        song.status = "uploaded"
-        await session.commit()
-        raise
+    await enqueue_separation(song, request, session)
     return song

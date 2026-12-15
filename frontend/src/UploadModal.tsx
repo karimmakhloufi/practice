@@ -42,7 +42,7 @@ export function UploadModal({ progress, onCancel }: Props) {
           {saving
             ? 'Enregistrement du morceau…'
             : total > 0
-              ? `Envoi : ${percent} % (${formatSize(sent)} sur ${formatSize(total)})`
+              ? `Envoi du fichier : ${percent} % (${formatSize(sent)} sur ${formatSize(total)})`
               : 'Préparation de l’envoi…'}
         </p>
 

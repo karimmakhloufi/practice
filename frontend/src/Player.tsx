@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { api, type Section, type Song } from './api'
 import {
@@ -89,6 +89,8 @@ type Props = {
   autoPlay?: number
   /** Appelé quand la lecture arrive à la fin du morceau. */
   onEnded?: () => void
+  /** État de la séparation des pistes, affiché avec les pistes tant qu'elle n'est pas finie. */
+  separation?: ReactNode
 }
 
 type LoadState =
@@ -102,7 +104,7 @@ type LoadState =
  * La lecture passe par MixerEngine (toutes les pistes synchronisées). wavesurfer.js ne sert
  * qu'à afficher la forme d'onde du morceau original et à se déplacer dans le morceau.
  */
-export function Player({ song, onSongUpdate, autoPlay, onEnded }: Props) {
+export function Player({ song, onSongUpdate, autoPlay, onEnded, separation }: Props) {
   const separated = song.status === 'ready' && song.stems.length > 0
   // Clé texte : la liste des morceaux est rafraîchie régulièrement (nouveaux tableaux à chaque
   // fois), il ne faut recharger les pistes que si leur liste change vraiment.
@@ -593,6 +595,17 @@ export function Player({ song, onSongUpdate, autoPlay, onEnded }: Props) {
           }}
           disabled={!(load.kind === 'ready' && engine !== null)}
         />
+        <Mixer
+          names={stemNames}
+          stems={stems}
+          onChange={changeStem}
+          metronome={metronome}
+          metronomeAvailable={grid !== null}
+          onMetronomeChange={(change) => setMetronome((m) => ({ ...m, ...change }))}
+          drumsStart={engine?.drumsStart ?? null}
+        >
+          {separation}
+        </Mixer>
         <Lyrics
           lyrics={song.lyrics}
           status={song.lyrics_status}
@@ -703,16 +716,6 @@ export function Player({ song, onSongUpdate, autoPlay, onEnded }: Props) {
           <kbd>→</kbd> décaler la grille (<kbd>Maj</kbd> : réglage fin)
         </p>
       </section>
-
-      <Mixer
-        names={stemNames}
-        stems={stems}
-        onChange={changeStem}
-        metronome={metronome}
-        metronomeAvailable={grid !== null}
-        onMetronomeChange={(change) => setMetronome((m) => ({ ...m, ...change }))}
-        drumsStart={engine?.drumsStart ?? null}
-      />
     </>
   )
 }

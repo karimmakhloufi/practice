@@ -6,6 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Song
 
 
+async def enqueue_separation(song: Song, request: Request, session: AsyncSession) -> None:
+    """Met la séparation des pistes dans la file de tâches du worker."""
+    previous = song.status
+    song.status = "queued"
+    song.error = None
+    await session.commit()
+    try:
+        await request.app.state.arq.enqueue_job("separate_song", str(song.id), song.filename)
+    except Exception:
+        song.status = previous
+        await session.commit()
+        raise
+
+
 async def enqueue_tempo(song: Song, request: Request, session: AsyncSession) -> None:
     """Met l'analyse du tempo dans la file de tâches du worker."""
     song.tempo_status = "queued"
