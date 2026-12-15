@@ -43,6 +43,9 @@ export default function App({ user, onLogout }: Props) {
   // (même s'il revient deux fois de suite).
   const [run, setRun] = useState<(SetlistRun & { token: number }) | null>(null)
   const runToken = useRef(0)
+  // Sur mobile, une seule colonne : la bibliothèque ou le lecteur. Le lecteur reste monté quand
+  // la bibliothèque est affichée (simplement caché) : la lecture continue.
+  const [libraryShown, setLibraryShown] = useState(false)
 
   useEffect(() => {
     api.listSetlists().then(setSetlists, (e: Error) => setError(e.message))
@@ -87,6 +90,7 @@ export default function App({ user, onLogout }: Props) {
       })
       await refresh()
       setSelectedId(song.id)
+      setLibraryShown(false)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message)
     } finally {
@@ -134,6 +138,7 @@ export default function App({ user, onLogout }: Props) {
       return
     }
     setSelectedId(songId)
+    setLibraryShown(false)
     runToken.current += 1
     setRun({ setlistId: setlist.id, index, token: runToken.current })
   }
@@ -164,6 +169,7 @@ export default function App({ user, onLogout }: Props) {
   const openSong = (id: string) => {
     setRun(null)
     setSelectedId(id)
+    setLibraryShown(false)
   }
 
   const onDelete = async (song: Song) => {
@@ -184,7 +190,7 @@ export default function App({ user, onLogout }: Props) {
   }
 
   return (
-    <div className="layout">
+    <div className={`layout ${selected && !libraryShown ? 'show-main' : 'show-library'}`}>
       <aside className="library">
         <header className="library-header">
           <h1>Practice</h1>
@@ -221,6 +227,16 @@ export default function App({ user, onLogout }: Props) {
         </div>
 
         {error && <p className="error">{error}</p>}
+
+        {/* Mobile : retour au lecteur sans rouvrir le morceau (une setlist en cours continue). */}
+        {selected && (
+          <button className="back-to-player" onClick={() => setLibraryShown(false)}>
+            <span>
+              Lecteur : <strong>{selected.title}</strong>
+            </span>
+            <span aria-hidden>→</span>
+          </button>
+        )}
 
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'songs'} className={tab === 'songs' ? 'on' : ''} onClick={() => setTab('songs')}>
@@ -304,6 +320,9 @@ export default function App({ user, onLogout }: Props) {
       <main className="main">
         {selected ? (
           <>
+            <button className="back-to-library" onClick={() => setLibraryShown(true)}>
+              ← Bibliothèque
+            </button>
             {run && runSetlist && (
               <section className="setlist-bar">
                 <span>
