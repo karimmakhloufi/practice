@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type Setlist, type Song, type SongStatus } from './api'
+import { Accounts } from './Accounts'
+import { api, type Setlist, type Song, type SongStatus, type User } from './api'
 import { formatTime } from './format'
 import { Player } from './Player'
 import { Setlists, type SetlistRun } from './Setlists'
@@ -23,7 +24,10 @@ function statusLabel(song: Song): string {
 
 const POLL_INTERVAL_MS = 3000
 
-export default function App() {
+type Props = { user: User; onLogout: () => void }
+
+export default function App({ user, onLogout }: Props) {
+  const [accountsOpen, setAccountsOpen] = useState(false)
   const [songs, setSongs] = useState<Song[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [upload, setUpload] = useState<UploadProgress | null>(null)
@@ -180,7 +184,20 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="library">
-        <h1>Practice</h1>
+        <header className="library-header">
+          <h1>Practice</h1>
+          <span className="account">
+            <span className="muted">{user.username}</span>
+            {user.role === 'admin' && (
+              <button className="link" onClick={() => setAccountsOpen(true)}>
+                Comptes
+              </button>
+            )}
+            <button className="link" onClick={onLogout}>
+              Déconnexion
+            </button>
+          </span>
+        </header>
 
         <label className={`upload ${uploading ? 'disabled' : ''}`}>
           {uploading ? 'Import en cours…' : '+ Importer un morceau'}
@@ -342,6 +359,7 @@ export default function App() {
       </main>
 
       {upload && <UploadModal progress={upload} onCancel={() => uploadAbort.current?.abort()} />}
+      {accountsOpen && <Accounts me={user} onClose={() => setAccountsOpen(false)} />}
     </div>
   )
 }

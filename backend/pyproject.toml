@@ -14,6 +14,7 @@ dependencies = [
     "httpx>=0.28",
     "python-multipart>=0.0.12",
     "mutagen>=1.47",
+    "argon2-cffi>=23.1",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +29,7 @@ worker = [
     "librosa>=0.10",
     "beat-this>=1.1",
     "torchaudio>=2.4,<2.9",
+    "modal>=1.0",
 ]
 
 [dependency-groups]

@@ -1,0 +1,29 @@
+# Serveur du frontend en production (cible web du Dockerfile).
+# Le HTTPS est assuré par le Caddy commun du serveur, qui relaie ici en HTTP.
+# Seul /api est relayé vers l'API : les routes /internal (réservées au worker) et la
+# documentation de l'API ne sont pas exposées.
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	handle /api/* {
+		# Réponses JSON de l'API compressées à la volée (l'audio, déjà compressé, ne l'est pas).
+		encode zstd gzip
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		# Les fichiers de assets/ ont une empreinte dans leur nom : ils ne changent jamais.
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		# Application d'une seule page : /invitation/… et les autres chemins servent index.html.
+		try_files {path} /index.html
+		# Versions .br et .gz préparées au build (voir le Dockerfile).
+		file_server {
+			precompressed br gzip
+		}
+	}
+}

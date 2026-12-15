@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,16 +16,71 @@ from app.db import Base
 SONG_STATUSES = ("uploaded", "queued", "processing", "ready", "failed")
 
 
-class Song(Base):
-    __tablename__ = "songs"
+# Rôles : admin (invitations, gestion des comptes) et user.
+USER_ROLES = ("admin", "user")
+
+
+class User(Base):
+    __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Identifiant de connexion, en minuscules.
+    username: Mapped[str] = mapped_column(String(40), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(10), default="user")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Invitation(Base):
+    """Lien à usage unique créé par l'admin, qu'il envoie lui-même à la personne.
+
+    kind : invite (création d'un compte, avec le rôle donné) ou reset (nouveau mot de passe pour
+    user_id). Seule l'empreinte du jeton est gardée : la base ne permet pas de refaire le lien.
+    """
+
+    __tablename__ = "invitations"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    role: Mapped[str] = mapped_column(String(10), default="user")
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuthSession(Base):
+    """Session de connexion, désignée par le cookie (seule l'empreinte du jeton est gardée)."""
+
+    __tablename__ = "auth_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Song(Base):
+    __tablename__ = "songs"
+    # Chaque compte a sa bibliothèque : un même fichier peut y figurer une fois par compte.
+    __table_args__ = (UniqueConstraint("owner_id", "sha256", name="songs_owner_id_sha256_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Null seulement pour les morceaux importés avant les comptes (rattachés par create-admin).
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     title: Mapped[str] = mapped_column(String(300))
     artist: Mapped[str | None] = mapped_column(String(300))
     duration_s: Mapped[float | None]
 
-    # Empreinte du fichier : évite de stocker et de séparer deux fois le même morceau.
-    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    # Empreinte du fichier : évite d'importer deux fois le même morceau dans une bibliothèque.
+    sha256: Mapped[str] = mapped_column(String(64))
     filename: Mapped[str] = mapped_column(String(100))
 
     status: Mapped[str] = mapped_column(String(20), default="uploaded")
@@ -69,8 +124,6 @@ class Song(Base):
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    # owner_id arrivera en semaine 5, avec les comptes utilisateurs (nouvelle migration Alembic).
-
 
 class Setlist(Base):
     """Liste de morceaux à lire à la suite, dans l'ordre de song_ids (un morceau peut y revenir)."""
@@ -78,6 +131,9 @@ class Setlist(Base):
     __tablename__ = "setlists"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     name: Mapped[str] = mapped_column(String(100))
     song_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,0 +1,112 @@
+# Production sur le serveur (practice.karimcode.fr), lancée par deploy/deploy.sh.
+#
+# Disposition sur le serveur :
+#   /srv/practice/.env       secrets (voir .env.prod.example), jamais écrasé par le déploiement
+#   /srv/practice/storage/   fichiers importés et pistes séparées
+#   /srv/practice/src/       ce dépôt, remplacé à chaque déploiement
+#
+# Seul le service web rejoint le réseau « web » du Caddy commun (HTTPS). Aucun port n'est publié.
+# Limites de mémoire (serveur de 4 Go, voir PLAN.md section 7) : en cas de manque, c'est la
+# séparation sur le CPU (repli si Modal échoue) qui est tuée, pas PostgreSQL.
+
+name: practice
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+asyncpg://practice:${POSTGRES_PASSWORD:?}@postgres:5432/practice
+  REDIS_URL: redis://redis:6379
+  API_URL: http://api:8000
+  WORKER_TOKEN: ${WORKER_TOKEN:?}
+  STORAGE_DIR: /storage
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: practice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: practice
+    command: postgres -c shared_buffers=128MB -c work_mem=4MB -c max_connections=30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U practice"]
+      interval: 5s
+      retries: 10
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # La file de tâches ne doit jamais être vidée par Redis (noeviction), et survit aux redémarrages.
+    command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+    mem_limit: 128m
+
+  api:
+    build:
+      context: ./backend
+      target: api
+    image: practice-api
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      COOKIE_SECURE: "true"
+    volumes:
+      - ../storage:/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 512m
+
+  worker:
+    build:
+      context: ./backend
+      target: worker
+    image: practice-worker
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      SEPARATION: ${SEPARATION:-modal}
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
+    volumes:
+      - ../storage:/storage
+      - model-cache:/root/.cache
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+    mem_limit: 3g
+
+  web:
+    build:
+      context: ./frontend
+      target: web
+    image: practice-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    networks:
+      default:
+      web:
+        aliases:
+          - practice-web
+    mem_limit: 128m
+
+networks:
+  web:
+    external: true
+
+volumes:
+  pgdata:
+  redisdata:
+  model-cache:

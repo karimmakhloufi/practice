@@ -59,28 +59,84 @@ export type Song = {
 /** Morceaux à lire à la suite, dans l'ordre de song_ids. */
 export type Setlist = { id: string; name: string; song_ids: string[]; created_at: string }
 
+export type UserRole = 'admin' | 'user'
+export type User = { id: string; username: string; role: UserRole; created_at: string }
+
+/** Lien d'invitation ou de réinitialisation : le jeton n'est montré qu'une fois. */
+export type InvitationLink = { token: string; kind: 'invite' | 'reset'; expires_at: string }
+/** Ce que la page du lien affiche. username : compte dont on change le mot de passe. */
+export type InvitationInfo = { kind: 'invite' | 'reset'; username: string | null }
+
+/** Adresse complète d'un lien d'invitation, à envoyer soi-même. */
+export const invitationUrl = (token: string) => `${window.location.origin}/invitation/${token}`
+
+/** Émis quand la session a expiré ou a été fermée : l'appli revient à l'écran de connexion. */
+export const UNAUTHORIZED_EVENT = 'practice:unauthorized'
+
 const jsonBody = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
 })
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init)
-  if (!response.ok) {
-    let message = `Erreur ${response.status}`
-    try {
-      const body = await response.json()
-      if (typeof body.detail === 'string') message = body.detail
-    } catch {
-      // Réponse sans JSON : on garde le message générique.
-    }
-    throw new Error(message)
+async function errorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const body = await response.json()
+    if (typeof body.detail === 'string') return body.detail
+  } catch {
+    // Réponse sans JSON : on garde le message générique.
   }
+  return fallback
+}
+
+/** Vérifie la réponse ; une session expirée renvoie à l'écran de connexion. */
+async function check(response: Response, fallback = `Erreur ${response.status}`): Promise<Response> {
+  if (response.status === 401 && !response.url.includes('/api/auth/')) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+  }
+  if (!response.ok) throw new Error(await errorMessage(response, fallback))
+  return response
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await check(await fetch(path, init))
   return response.json() as Promise<T>
 }
 
+async function send(path: string, init: RequestInit, fallback: string): Promise<void> {
+  await check(await fetch(path, init), fallback)
+}
+
 export const api = {
+  /** Utilisateur connecté ; null sans session valide. */
+  me: async (): Promise<User | null> => {
+    const response = await fetch('/api/auth/me')
+    if (response.status === 401) return null
+    return (await check(response)).json() as Promise<User>
+  },
+
+  login: (username: string, password: string) =>
+    request<User>('/api/auth/login', jsonBody('POST', { username, password })),
+
+  logout: () => send('/api/auth/logout', { method: 'POST' }, 'Déconnexion impossible'),
+
+  getInvitation: (token: string) => request<InvitationInfo>(`/api/auth/invitations/${token}`),
+
+  /** Crée le compte (invitation) ou change le mot de passe (réinitialisation), puis connecte. */
+  acceptInvitation: (token: string, password: string, username?: string) =>
+    request<User>(`/api/auth/invitations/${token}`, jsonBody('POST', { username, password })),
+
+  listUsers: () => request<User[]>('/api/admin/users'),
+
+  createInvitation: (role: UserRole) =>
+    request<InvitationLink>('/api/admin/invitations', jsonBody('POST', { role })),
+
+  createResetLink: (userId: string) =>
+    request<InvitationLink>(`/api/admin/users/${userId}/reset`, { method: 'POST' }),
+
+  deleteUser: (userId: string) =>
+    send(`/api/admin/users/${userId}`, { method: 'DELETE' }, 'Suppression impossible'),
+
   listSongs: () => request<Song[]>('/api/songs'),
 
   getSong: (id: string) => request<Song>(`/api/songs/${id}`),
@@ -102,6 +158,7 @@ export const api = {
           resolve(xhr.response as Song)
           return
         }
+        if (xhr.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
         const detail = (xhr.response as { detail?: unknown } | null)?.detail
         reject(new Error(typeof detail === 'string' ? detail : `Erreur ${xhr.status}`))
       }
@@ -114,10 +171,7 @@ export const api = {
       xhr.send(form)
     }),
 
-  deleteSong: async (id: string) => {
-    const response = await fetch(`/api/songs/${id}`, { method: 'DELETE' })
-    if (!response.ok) throw new Error(`Suppression impossible (erreur ${response.status})`)
-  },
+  deleteSong: (id: string) => send(`/api/songs/${id}`, { method: 'DELETE' }, 'Suppression impossible'),
 
   separateSong:(id: string) => request<Song>(`/api/songs/${id}/separate`, { method: 'POST' }),
 
@@ -165,10 +219,8 @@ export const api = {
   updateSetlist: (id: string, change: { name?: string; songIds?: string[] }) =>
     request<Setlist>(`/api/setlists/${id}`, jsonBody('PATCH', { name: change.name, song_ids: change.songIds })),
 
-  deleteSetlist: async (id: string) => {
-    const response = await fetch(`/api/setlists/${id}`, { method: 'DELETE' })
-    if (!response.ok) throw new Error(`Suppression impossible (erreur ${response.status})`)
-  },
+  deleteSetlist: (id: string) =>
+    send(`/api/setlists/${id}`, { method: 'DELETE' }, 'Suppression impossible'),
 
   audioUrl: (id: string) => `/api/songs/${id}/audio`,
 

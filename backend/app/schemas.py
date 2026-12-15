@@ -137,6 +137,57 @@ class SetlistUpdate(BaseModel):
     song_ids: list[uuid.UUID] | None = Field(default=None, max_length=MAX_SETLIST_SONGS)
 
 
+UserRole = Literal["admin", "user"]
+# Identifiant : lettres minuscules, chiffres, point, tiret, tiret bas (il est mis en minuscules).
+USERNAME_PATTERN = r"^[a-z0-9._-]{2,40}$"
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    username: str
+    role: UserRole
+    created_at: datetime
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=40)
+    password: str = Field(max_length=200)
+
+
+class InvitationCreate(BaseModel):
+    role: UserRole = "user"
+
+
+class InvitationLink(BaseModel):
+    """Lien à envoyer soi-même : seul l'admin le voit, une seule fois."""
+
+    token: str
+    kind: Literal["invite", "reset"]
+    expires_at: datetime
+
+
+class InvitationInfo(BaseModel):
+    """Ce qu'affiche la page ouverte depuis le lien. username : compte à réinitialiser."""
+
+    kind: Literal["invite", "reset"]
+    username: str | None
+
+
+class InvitationAccept(BaseModel):
+    """username : obligatoire pour une invitation, ignoré pour une réinitialisation."""
+
+    username: str | None = None
+    password: str = Field(min_length=6, max_length=200)
+
+    @model_validator(mode="after")
+    def normalize_username(self) -> "InvitationAccept":
+        if self.username is not None:
+            self.username = self.username.strip().lower()
+        return self
+
+
 class StatusUpdate(BaseModel):
     """Envoyé par le worker à l'API pour signaler l'avancement d'une séparation."""
 

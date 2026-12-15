@@ -6,7 +6,7 @@
 # et reconstruit l'image quand les dépendances changent.
 # Frontend : http://localhost:5173 · API : http://localhost:8000/docs
 #
-# La configuration de production (Caddy, images de build) viendra en semaine 5.
+# Production : compose.prod.yaml, déployé par deploy/deploy.sh (voir le README).
 
 x-backend-env: &backend-env
   DATABASE_URL: postgresql+asyncpg://practice:practice@postgres:5432/practice
@@ -71,7 +71,12 @@ services:
     build:
       context: ./backend
       target: worker
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # Séparation sur GPU chez Modal (voir .env.example), repli sur le CPU sans jeton.
+      SEPARATION: ${SEPARATION:-modal}
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
     volumes:
       - ./storage:/storage
       # Modèles Demucs (Hugging Face) téléchargés au premier lancement, conservés entre les redémarrages.

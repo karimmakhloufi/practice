@@ -1,4 +1,5 @@
-"""Worker de traitement audio (séparation de pistes avec Demucs, sur CPU).
+"""Worker de traitement audio : séparation de pistes avec Demucs (sur GPU chez Modal, ou sur
+CPU en secours), tempo, sections et paroles.
 
 Lancement : uv run arq worker.main.WorkerSettings
 
@@ -18,19 +19,24 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
+import modal
 from arq.connections import RedisSettings
 
 from app.config import settings
-from app.constants import DEMUCS_MODEL, STEMS
+from app.constants import STEMS
 from app.storage import stem_path, stems_dir, upload_path
 from worker.lyrics import find_lyrics
+from worker.modal_separation import APP_NAME as MODAL_APP
+from worker.modal_separation import FUNCTION_NAME as MODAL_FUNCTION
 from worker.sections import detect_sections
 from worker.tempo import detect_beats, mean_bpm
 
 log = logging.getLogger("worker")
 
-# Barre de progression de Demucs (tqdm) : «  45%|█████     | 134.5/298.3 [00:40<00:49, …] ».
-PROGRESS_RE = re.compile(r"\s*(\d{1,3})%\|")
+# Avancement écrit par worker.separation : « progress 45 ».
+PROGRESS_RE = re.compile(r"progress (\d{1,3})$")
+# Dossier backend/, d'où le sous-processus importe worker.separation.
+BACKEND_DIR = Path(__file__).resolve().parent.parent
 # Lignes de Demucs gardées pour le message d'erreur.
 ERROR_LINES = 30
 # Signal envoyé par le noyau Linux quand il manque de mémoire (signal.SIGKILL n'existe pas sous Windows).
@@ -85,29 +91,17 @@ def demucs_error(returncode: int, output: str) -> str:
 def run_demucs(song_id: str, filename: str) -> list[str]:
     """Sépare le morceau en 6 pistes MP3 et les range dans storage/stems/<song_id>/.
 
-    La sortie de Demucs est lue au fil de l'eau : sa barre de progression donne l'avancement,
-    les autres lignes servent au message d'erreur.
+    La séparation tourne dans un sous-processus (worker.separation, économe en mémoire) :
+    toute sa mémoire est rendue au système à la fin, et s'il manque de RAM, seul lui est tué.
+    Sa sortie est lue au fil de l'eau : les lignes « progress N » donnent l'avancement,
+    les autres servent au message d'erreur.
     """
     source = upload_path(filename)
     with tempfile.TemporaryDirectory() as tmp:
-        command = [
-            sys.executable,
-            "-m",
-            "demucs",
-            "-n",
-            DEMUCS_MODEL,
-            "-d",
-            "cpu",
-            "--mp3",
-            "--mp3-bitrate",
-            "192",
-            "-o",
-            tmp,
-            str(source),
-        ]
-        # Mode texte : les \r de la barre de progression deviennent des fins de ligne.
+        command = [sys.executable, "-m", "worker.separation", str(source.resolve()), tmp]
         process = subprocess.Popen(
             command,
+            cwd=BACKEND_DIR,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -118,7 +112,7 @@ def run_demucs(song_id: str, filename: str) -> list[str]:
         last_percent = -1
         assert process.stdout is not None
         for line in process.stdout:
-            match = PROGRESS_RE.match(line)
+            match = PROGRESS_RE.match(line.strip())
             if match is None:
                 if line.strip():
                     messages.append(line.rstrip())
@@ -131,7 +125,7 @@ def run_demucs(song_id: str, filename: str) -> list[str]:
         if returncode != 0:
             raise RuntimeError(demucs_error(returncode, "\n".join(messages)))
 
-        produced = Path(tmp) / DEMUCS_MODEL / source.stem
+        produced = Path(tmp)
         dest = stems_dir(song_id)
         dest.mkdir(parents=True, exist_ok=True)
         for stem in STEMS:
@@ -139,12 +133,56 @@ def run_demucs(song_id: str, filename: str) -> list[str]:
     return list(STEMS)
 
 
+def run_modal(song_id: str, filename: str) -> list[str]:
+    """Sépare le morceau sur GPU chez Modal et range les pistes dans storage/stems/<song_id>/.
+
+    La fonction distante (worker.modal_separation, à déployer) renvoie l'avancement au fur et
+    à mesure, puis chaque piste en MP3. Les pistes ne sont écrites qu'une fois toutes reçues.
+    """
+    source = upload_path(filename)
+    remote = modal.Function.from_name(MODAL_APP, MODAL_FUNCTION)
+    stems: dict[str, bytes] = {}
+    last_percent = -1
+    for item in remote.remote_gen(source.read_bytes(), source.suffix.lower()):
+        if item[0] == "progress":
+            percent = item[1]
+            if percent != last_percent:
+                last_percent = percent
+                report_progress(song_id, percent)
+        else:
+            _, name, data = item
+            stems[name] = data
+    missing = [stem for stem in STEMS if stem not in stems]
+    if missing:
+        raise RuntimeError(f"Pistes manquantes dans la réponse de Modal : {', '.join(missing)}")
+
+    dest = stems_dir(song_id)
+    dest.mkdir(parents=True, exist_ok=True)
+    for stem in STEMS:
+        (dest / f"{stem}.mp3").write_bytes(stems[stem])
+    return list(STEMS)
+
+
+def run_separation(song_id: str, filename: str) -> list[str]:
+    """Sépare chez Modal si c'est le réglage, et repasse sur le CPU si Modal échoue
+    (pas de jeton, fonction non déployée, service indisponible, crédit épuisé…)."""
+    if settings.separation == "modal":
+        try:
+            return run_modal(song_id, filename)
+        except Exception:
+            log.exception(
+                "Séparation sur Modal impossible (morceau %s) : repli sur le CPU", song_id
+            )
+            report_progress(song_id, 0)
+    return run_demucs(song_id, filename)
+
+
 async def separate_song(ctx: dict[str, Any], song_id: str, filename: str) -> None:
     log.info("Séparation du morceau %s", song_id)
     if not await report(song_id, "processing"):
         return
     try:
-        stems = await asyncio.to_thread(run_demucs, song_id, filename)
+        stems = await asyncio.to_thread(run_separation, song_id, filename)
     except Exception as exc:
         log.exception("Échec de la séparation du morceau %s", song_id)
         await report(song_id, "failed", error=str(exc)[:2000])
