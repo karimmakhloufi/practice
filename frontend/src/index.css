@@ -1007,8 +1007,27 @@ button.danger:hover:not(:disabled) {
 
 .accounts-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 0.4rem;
-  flex-shrink: 0;
+}
+
+/* Bandeau quand l'admin est connecté à la place d'un utilisateur. */
+.impersonation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.impersonation button {
+  font-size: 0.85rem;
+  padding: 0.3rem 0.6rem;
 }
 
 .accounts-actions button {

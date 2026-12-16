@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, type InvitationInfo, type User } from './api'
+import { api, type InvitationInfo, type Me } from './api'
 
 /** Longueur minimale d'un mot de passe, comme côté serveur. */
 const MIN_PASSWORD = 6
 
-type Props = { onSignedIn: (user: User) => void }
+type Props = { onSignedIn: (user: Me) => void }
 
 export function Login({ onSignedIn }: Props) {
   const [username, setUsername] = useState('')

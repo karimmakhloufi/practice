@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Accounts } from './Accounts'
-import { api, type Setlist, type Song, type SongStatus, type User } from './api'
+import { api, type Setlist, type Song, type Me, type SongStatus } from './api'
 import { formatTime } from './format'
 import { Player } from './Player'
 import { SeparationSteps } from './SeparationSteps'
@@ -26,9 +26,16 @@ function statusLabel(song: Song): string {
 
 const POLL_INTERVAL_MS = 3000
 
-type Props = { user: User; onLogout: () => void }
+type Props = {
+  user: Me
+  onLogout: () => void
+  /** Connexion de l'admin à la place d'un utilisateur. */
+  onImpersonate: (userId: string) => Promise<void>
+  /** Retour de l'admin sur son propre compte. */
+  onStopImpersonation: () => Promise<void>
+}
 
-export default function App({ user, onLogout }: Props) {
+export default function App({ user, onLogout, onImpersonate, onStopImpersonation }: Props) {
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [songs, setSongs] = useState<Song[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -207,6 +214,19 @@ export default function App({ user, onLogout }: Props) {
           </span>
         </header>
 
+        {user.impersonator && (
+          <div className="impersonation" role="status">
+            <span>
+              Connecté à la place de <strong>{user.username}</strong>
+            </span>
+            <button
+              onClick={() => void onStopImpersonation().catch((e: Error) => setError(e.message))}
+            >
+              Revenir à mon compte
+            </button>
+          </div>
+        )}
+
         <div className="upload-row">
           <a className="download-link" href="https://spotidown.app/" target="_blank" rel="noopener noreferrer">
             Télécharger un morceau ↗
@@ -375,7 +395,9 @@ export default function App({ user, onLogout }: Props) {
       </main>
 
       {upload && <UploadModal progress={upload} onCancel={() => uploadAbort.current?.abort()} />}
-      {accountsOpen && <Accounts me={user} onClose={() => setAccountsOpen(false)} />}
+      {accountsOpen && (
+        <Accounts me={user} onImpersonate={onImpersonate} onClose={() => setAccountsOpen(false)} />
+      )}
     </div>
   )
 }

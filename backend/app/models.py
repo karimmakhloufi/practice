@@ -53,13 +53,19 @@ class Invitation(Base):
 
 
 class AuthSession(Base):
-    """Session de connexion, désignée par le cookie (seule l'empreinte du jeton est gardée)."""
+    """Session de connexion, désignée par le cookie (seule l'empreinte du jeton est gardée).
+
+    impersonator_id : admin connecté à la place de user_id, sinon None.
+    """
 
     __tablename__ = "auth_sessions"
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    impersonator_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

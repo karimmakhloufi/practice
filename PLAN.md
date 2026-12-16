@@ -200,6 +200,7 @@ Le serveur accueillera aussi d'autres projets : blind test, setlist, un outil d'
 - **Sessions par cookie** `HttpOnly`, `Secure`, `SameSite=Lax`, stockées en base ou dans Redis. C'est plus simple et plus sûr que des JWT, puisque le frontend et l'API sont servis sur le même domaine par Caddy.
 - **Mot de passe oublié** : l'admin génère un lien de réinitialisation. Pas besoin de serveur d'e-mail au début.
 - **Rôles** : `admin` (invitations, gestion des comptes) et `user`.
+- **Connexion à la place d'un utilisateur** (fait) : depuis **Comptes**, l'admin se connecte au compte d'un utilisateur (pas d'un autre admin) et utilise l'appli comme lui. Sa session est remplacée par une session de 2 h au nom de l'utilisateur, qui garde l'admin à l'origine (`auth_sessions.impersonator_id`). Un bandeau le rappelle, avec **Revenir à mon compte**. Pendant ce temps, les pages admin lui sont fermées.
 - **Données en PostgreSQL** : tables `users`, `invitations`, `sessions`, et `songs` avec un `owner_id`. Chacun voit sa propre bibliothèque.
 - **Pas de double traitement** : on calcule une empreinte (hash) de chaque fichier importé. Si deux personnes importent le même morceau, les pistes déjà séparées sont réutilisées, ce qui économise le CPU.
 - Le code est écrit à la main (environ 200 lignes). fastapi-users n'est plus activement développé, donc mieux vaut ne pas en dépendre.

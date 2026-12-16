@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     # En développement, l'appli tourne en HTTP sur localhost.
     cookie_secure: bool = False
     session_days: int = 30
+    # Durée d'une connexion de l'admin à la place d'un utilisateur.
+    impersonation_hours: int = 2
     # Durée de validité des liens d'invitation et de réinitialisation du mot de passe.
     invitation_days: int = 7
 

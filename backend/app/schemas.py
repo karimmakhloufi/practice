@@ -151,6 +151,12 @@ class UserOut(BaseModel):
     created_at: datetime
 
 
+class MeOut(UserOut):
+    """Utilisateur connecté. impersonator : admin connecté à sa place, sinon None."""
+
+    impersonator: str | None = None
+
+
 class LoginIn(BaseModel):
     username: str = Field(max_length=40)
     password: str = Field(max_length=200)

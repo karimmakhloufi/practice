@@ -1,17 +1,19 @@
-"""Gestion des comptes par l'admin : liens d'invitation et de réinitialisation, suppression."""
+"""Gestion des comptes par l'admin : liens d'invitation et de réinitialisation, suppression,
+connexion à la place d'un utilisateur."""
 
 import shutil
 import uuid
 from datetime import timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Cookie, HTTPException, Response, status
 from sqlalchemy import select
 
-from app.auth import AdminUser, new_token, now
+from app.auth import AdminUser, CurrentAuth, close_session, new_token, now, open_session
 from app.config import settings
 from app.db import SessionDep
 from app.models import Invitation, Song, User
-from app.schemas import InvitationCreate, InvitationLink, UserOut
+from app.schemas import InvitationCreate, InvitationLink, MeOut, UserOut
 from app.storage import stems_dir, upload_path
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -78,3 +80,31 @@ async def delete_user(user_id: uuid.UUID, admin: AdminUser, session: SessionDep)
     for song in songs:
         upload_path(song.filename).unlink(missing_ok=True)
         shutil.rmtree(stems_dir(str(song.id)), ignore_errors=True)
+
+
+@router.post("/users/{user_id}/impersonate", response_model=MeOut)
+async def impersonate(
+    user_id: uuid.UUID,
+    admin: AdminUser,
+    auth: CurrentAuth,
+    response: Response,
+    session: SessionDep,
+    practice_session: Annotated[str | None, Cookie()] = None,
+) -> MeOut:
+    """Connecte l'admin à la place de l'utilisateur, pour une durée courte.
+
+    La session de l'admin est remplacée par une session au nom de l'utilisateur, qui garde
+    l'admin à l'origine : /api/auth/impersonation/stop le reconnecte à son propre compte.
+    """
+    if auth.impersonator_id is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Reviens d'abord sur ton compte")
+    if user_id == admin.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "C'est ton propre compte")
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Compte introuvable")
+    if user.role == "admin":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Impossible avec un compte admin")
+    await close_session(practice_session, response, session)
+    await open_session(user, response, session, impersonator=admin)
+    return MeOut.model_validate(user).model_copy(update={"impersonator": admin.username})

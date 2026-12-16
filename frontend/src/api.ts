@@ -61,6 +61,8 @@ export type Setlist = { id: string; name: string; song_ids: string[]; created_at
 
 export type UserRole = 'admin' | 'user'
 export type User = { id: string; username: string; role: UserRole; created_at: string }
+/** Utilisateur connecté. impersonator : admin connecté à sa place, sinon null. */
+export type Me = User & { impersonator: string | null }
 
 /** Lien d'invitation ou de réinitialisation : le jeton n'est montré qu'une fois. */
 export type InvitationLink = { token: string; kind: 'invite' | 'reset'; expires_at: string }
@@ -109,14 +111,14 @@ async function send(path: string, init: RequestInit, fallback: string): Promise<
 
 export const api = {
   /** Utilisateur connecté ; null sans session valide. */
-  me: async (): Promise<User | null> => {
+  me: async (): Promise<Me | null> => {
     const response = await fetch('/api/auth/me')
     if (response.status === 401) return null
-    return (await check(response)).json() as Promise<User>
+    return (await check(response)).json() as Promise<Me>
   },
 
   login: (username: string, password: string) =>
-    request<User>('/api/auth/login', jsonBody('POST', { username, password })),
+    request<Me>('/api/auth/login', jsonBody('POST', { username, password })),
 
   logout: () => send('/api/auth/logout', { method: 'POST' }, 'Déconnexion impossible'),
 
@@ -124,7 +126,10 @@ export const api = {
 
   /** Crée le compte (invitation) ou change le mot de passe (réinitialisation), puis connecte. */
   acceptInvitation: (token: string, password: string, username?: string) =>
-    request<User>(`/api/auth/invitations/${token}`, jsonBody('POST', { username, password })),
+    request<Me>(`/api/auth/invitations/${token}`, jsonBody('POST', { username, password })),
+
+  /** L'admin revient sur son propre compte. */
+  stopImpersonation: () => request<Me>('/api/auth/impersonation/stop', { method: 'POST' }),
 
   listUsers: () => request<User[]>('/api/admin/users'),
 
@@ -133,6 +138,9 @@ export const api = {
 
   createResetLink: (userId: string) =>
     request<InvitationLink>(`/api/admin/users/${userId}/reset`, { method: 'POST' }),
+
+  /** Connecte l'admin à la place de l'utilisateur (sa session est remplacée). */
+  impersonate: (userId: string) => request<Me>(`/api/admin/users/${userId}/impersonate`, { method: 'POST' }),
 
   deleteUser: (userId: string) =>
     send(`/api/admin/users/${userId}`, { method: 'DELETE' }, 'Suppression impossible'),

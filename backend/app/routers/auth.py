@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import (
+    CurrentAuth,
     CurrentUser,
     close_session,
     hash_password,
@@ -24,6 +25,7 @@ from app.schemas import (
     InvitationAccept,
     InvitationInfo,
     LoginIn,
+    MeOut,
     UserOut,
 )
 
@@ -58,9 +60,28 @@ async def logout(
     await close_session(practice_session, response, session)
 
 
-@router.get("/me", response_model=UserOut)
-async def me(user: CurrentUser) -> User:
-    return user
+@router.get("/me", response_model=MeOut)
+async def me(user: CurrentUser, auth: CurrentAuth, session: SessionDep) -> MeOut:
+    impersonator = await session.get(User, auth.impersonator_id) if auth.impersonator_id else None
+    return MeOut.model_validate(user).model_copy(
+        update={"impersonator": impersonator.username if impersonator else None}
+    )
+
+
+@router.post("/impersonation/stop", response_model=MeOut)
+async def stop_impersonation(
+    auth: CurrentAuth,
+    response: Response,
+    session: SessionDep,
+    practice_session: Annotated[str | None, Cookie()] = None,
+) -> MeOut:
+    """L'admin connecté à la place d'un utilisateur revient sur son propre compte."""
+    admin = await session.get(User, auth.impersonator_id) if auth.impersonator_id else None
+    if admin is None or admin.role != "admin":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Pas de connexion à la place d'un compte")
+    await close_session(practice_session, response, session)
+    await open_session(admin, response, session)
+    return MeOut.model_validate(admin)
 
 
 async def _valid_invitation(token: str, session: AsyncSession) -> Invitation:

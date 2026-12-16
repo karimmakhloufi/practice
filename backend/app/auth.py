@@ -50,11 +50,26 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-async def open_session(user: User, response: Response, session: AsyncSession) -> None:
-    """Crée une session pour l'utilisateur et pose le cookie correspondant."""
+async def open_session(
+    user: User, response: Response, session: AsyncSession, impersonator: User | None = None
+) -> None:
+    """Crée une session pour l'utilisateur et pose le cookie correspondant.
+
+    impersonator : admin qui se connecte à la place de l'utilisateur, pour une durée courte.
+    """
     token, digest = new_token()
-    max_age = timedelta(days=settings.session_days)
-    session.add(AuthSession(token_hash=digest, user_id=user.id, expires_at=now() + max_age))
+    if impersonator is None:
+        max_age = timedelta(days=settings.session_days)
+    else:
+        max_age = timedelta(hours=settings.impersonation_hours)
+    session.add(
+        AuthSession(
+            token_hash=digest,
+            user_id=user.id,
+            impersonator_id=impersonator.id if impersonator else None,
+            expires_at=now() + max_age,
+        )
+    )
     # Au passage, on fait le ménage des sessions expirées.
     await session.execute(delete(AuthSession).where(AuthSession.expires_at < now()))
     await session.commit()
@@ -78,17 +93,26 @@ async def close_session(token: str | None, response: Response, session: AsyncSes
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 
-async def current_user(
+async def current_auth(
     session: SessionDep,
     practice_session: Annotated[str | None, Cookie()] = None,
-) -> User:
+) -> AuthSession:
+    """Session valide désignée par le cookie."""
     if practice_session:
         auth = await session.get(AuthSession, token_hash(practice_session))
         if auth is not None and auth.expires_at > now():
-            user = await session.get(User, auth.user_id)
-            if user is not None:
-                return user
+            return auth
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Connexion requise")
+
+
+async def current_user(
+    session: SessionDep, auth: Annotated[AuthSession, Depends(current_auth)]
+) -> User:
+    """Utilisateur de la session : celui à la place duquel l'admin s'est connecté, le cas échéant."""
+    user = await session.get(User, auth.user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Connexion requise")
+    return user
 
 
 async def admin_user(user: Annotated[User, Depends(current_user)]) -> User:
@@ -97,6 +121,7 @@ async def admin_user(user: Annotated[User, Depends(current_user)]) -> User:
     return user
 
 
+CurrentAuth = Annotated[AuthSession, Depends(current_auth)]
 CurrentUser = Annotated[User, Depends(current_user)]
 AdminUser = Annotated[User, Depends(admin_user)]
 

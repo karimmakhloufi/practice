@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
 import { api, invitationUrl, type InvitationLink, type User, type UserRole } from './api'
 
-type Props = { me: User; onClose: () => void }
+type Props = {
+  me: User
+  /** Connexion à la place de l'utilisateur : l'appli repart sur son compte. */
+  onImpersonate: (userId: string) => Promise<void>
+  onClose: () => void
+}
 
 const ROLE_LABELS: Record<UserRole, string> = { admin: 'Admin', user: 'Utilisateur' }
 
@@ -9,7 +14,7 @@ const ROLE_LABELS: Record<UserRole, string> = { admin: 'Admin', user: 'Utilisate
 type ShownLink = InvitationLink & { label: string }
 
 /** Gestion des comptes par l'admin : invitations, réinitialisations, suppressions. */
-export function Accounts({ me, onClose }: Props) {
+export function Accounts({ me, onImpersonate, onClose }: Props) {
   const [users, setUsers] = useState<User[]>([])
   const [role, setRole] = useState<UserRole>('user')
   const [link, setLink] = useState<ShownLink | null>(null)
@@ -109,6 +114,14 @@ export function Accounts({ me, onClose }: Props) {
                 <strong>{user.username}</strong> <span className="muted">· {ROLE_LABELS[user.role]}</span>
               </span>
               <span className="accounts-actions">
+                {user.role !== 'admin' && (
+                  <button
+                    onClick={() => void run(() => onImpersonate(user.id))}
+                    title="Utiliser l'appli comme si tu étais connecté à sa place"
+                  >
+                    Se connecter
+                  </button>
+                )}
                 <button
                   onClick={() =>
                     void run(async () =>
