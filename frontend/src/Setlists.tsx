@@ -125,6 +125,10 @@ export function Setlists({
         </button>
       </div>
 
+      <p className="muted setlist-summary">
+        {ids.length} morceau{ids.length > 1 ? 'x' : ''} · durée totale {formatTime(totalDuration(selected, songs))}
+      </p>
+
       <button className="primary" disabled={ids.length === 0} onClick={() => onPlay(selected, 0)}>
         ▶ Tout lire
       </button>
@@ -145,6 +149,7 @@ export function Setlists({
               >
                 <span className="setlist-index">{index === playingIndex ? '▶' : index + 1}</span>
                 <span className="setlist-title">{song?.title ?? 'Morceau supprimé'}</span>
+                {song && <span className="muted setlist-duration">{formatTime(song.duration_s)}</span>}
               </button>
               <span className="setlist-actions">
                 <button onClick={() => onPlay(selected, index)} title="Lire la setlist à partir d'ici">
